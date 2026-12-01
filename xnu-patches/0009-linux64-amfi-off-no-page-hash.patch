@@ -1,0 +1,51 @@
+LINUX64: with amfi_get_out_of_my_way the page-hash verdicts are skipped (the compat layer rewrites user code pages in place).
+
+diff --git a/osfmk/vm/vm_fault.c b/osfmk/vm/vm_fault.c
+--- a/osfmk/vm/vm_fault.c
++++ b/osfmk/vm/vm_fault.c
+@@ -3872,6 +3872,8 @@
+  * @param need_retry if not null, avoid making a (potentially) blocking call into
+  * the pmap layer. When such a call would be necessary, return true in this boolean instead.
+  */
++extern int linux64_amfi_off(void);
++
+ static kern_return_t
+ vm_fault_pmap_enter_with_object_lock(
+ 	vm_object_t object,
+@@ -4009,6 +4011,15 @@
+ 	}
+ #endif
+ 
++	/*
++	 * LINUX64 (xnulinux): hosted with amfi_get_out_of_my_way on a CPU without pointer authentication, user code pages are
++	 * rewritten in place at their first undefined PAC instruction (sleh.c virt_arm64e_compat), so they no longer match the
++	 * file's code signature. Same stance as the rest of that mode: no page-hash verdict.
++	 */
++	if (linux64_amfi_off()) {
++		cs_bypass = TRUE;
++	}
++
+ 	LCK_MTX_ASSERT(&vm_page_queue_lock, LCK_MTX_ASSERT_NOTOWNED);
+ 
+ 	if (*type_of_fault == DBG_ZERO_FILL_FAULT) {
+diff --git a/bsd/kern/mach_loader.c b/bsd/kern/mach_loader.c
+--- a/bsd/kern/mach_loader.c
++++ b/bsd/kern/mach_loader.c
+@@ -254,6 +254,8 @@
+ 	load_result_t           *result
+ 	);
+ 
++extern int linux64_amfi_off(void);
++
+ static load_return_t
+ load_code_signature(
+ 	struct linkedit_data_command    *lcp,
+@@ -1806,7 +1808,7 @@
+ 						    (const void *)((uintptr_t)addr + off),
+ 						    MIN(PAGE_SIZE, cmds_size),
+ 						    &tainted);
+-						if (!valid || (tainted & CS_VALIDATE_TAINTED)) {
++						if ((!valid || (tainted & CS_VALIDATE_TAINTED)) && !linux64_amfi_off()) {
+ 							if (cs_debug) {
+ 								printf("CODE SIGNING: %s[%d]: invalid initial page at offset %lld validated:%d tainted:%d csflags:0x%x\n",
+ 								    vp->v_name, proc_getpid(p), (long long)(file_offset + off), valid, tainted, result->csflags);

@@ -1,0 +1,39 @@
+On an EL1 host too, a pending urgent preemption is taken when preemption is re-enabled (kernel_preempt_check read DAIF, always masked while XNU runs hosted: enable_preemption never preempted). Same fix as AFK-surf/xnulinux 0016, ported.
+
+diff --git a/osfmk/arm/preemption_disable.c b/osfmk/arm/preemption_disable.c
+--- a/osfmk/arm/preemption_disable.c
++++ b/osfmk/arm/preemption_disable.c
+@@ -32,6 +32,7 @@
+  */
+ 
+ #include <arm/cpu_data.h>
++#include <linux64/linux64.h>
+ #include <arm/cpu_data_internal.h>
+ #include <arm/preemption_disable_internal.h>
+ #include <kern/cpu_data.h>
+@@ -68,6 +69,25 @@
+ {
+ 	uint64_t state;
+ 
++	/*
++	 * LINUX64 (xnulinux): hosted, XNU's interrupt state is the virtual flag (ml_set_interrupts_enabled), on an EL1 host
++	 * as on a pure EL0 one. The hardware mask the test below reads stays set for as long as XNU's kernel runs on an EL1
++	 * host: with it an urgent AST was never taken here, and a preemption asked for while preemption was off (a wakeup
++	 * under a spinlock, the timer run from where interrupts are re-enabled) waited for the next place interrupts are
++	 * turned back on with preemption on, or for the return to user space.
++	 */
++	if (linux64_hook) {
++		if (!ml_get_interrupts_enabled()) {
++			return;
++		}
++		ml_set_interrupts_enabled(FALSE);
++		if (current_thread()->machine.CpuDatap->cpu_pending_ast & AST_URGENT) {
++			ast_taken_kernel();
++		}
++		ml_set_interrupts_enabled(TRUE);
++		return;
++	}
++
+ 	/* If interrupts are masked, we can't take an AST here */
+ 	state = __builtin_arm_rsr64("DAIF");
+ 	if (state & DAIF_IRQF) {

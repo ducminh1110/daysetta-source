@@ -1,0 +1,44 @@
+EL0 emulation of FJCVTZS (FEAT_JSCVT): JavaScriptCore uses it, a Neoverse-N1 class CPU has no JSCVT.
+
+diff --git a/osfmk/arm64/sleh.c b/osfmk/arm64/sleh.c
+--- a/osfmk/arm64/sleh.c
++++ b/osfmk/arm64/sleh.c
+@@ -1395,6 +1395,38 @@
+ 		}
+ 		d[0] = lo;
+ 		d[1] = hi;
++	} else if ((instr & 0xFFFFFC00) == 0x1E7E0000) {
++		/*
++		 * FJCVTZS Wd, Dn (FEAT_JSCVT, JavaScriptCore): ToInt32 of a double, truncating toward zero, modulo 2^32. Z is set when
++		 * the conversion was exact and in range (not NaN, infinity, -0.0, rounded or overflowing); N, C, V are cleared.
++		 * Integer arithmetic on the bits of the user's D register (the kernel is built without floating point).
++		 */
++		arm_neon_saved_state64_t *n = &current_thread()->machine.uNeon->ns_64;
++		uint64_t bits = ((uint64_t *)&n->v.q[(instr >> 5) & 31])[0];
++		uint64_t sign = bits >> 63, frac = bits & ((1ULL << 52) - 1);
++		int e = (int)((bits >> 52) & 0x7FF);
++		uint32_t res = 0;
++		bool z = false;
++		if (e == 0x7FF) {
++			/* NaN, infinity: 0, inexact */
++		} else if (e == 0) {
++			z = (frac == 0 && !sign);	/* +0.0 is exact; -0.0 and subnormals are not */
++		} else if (e >= 1023) {
++			int ex = e - 1023;
++			uint64_t mant = (1ULL << 52) | frac, mag;
++			if (ex >= 52) {
++				mag = (ex - 52) >= 64 ? 0 : (mant << (ex - 52));	/* only the low 32 bits matter; always out of range */
++			} else {
++				int sh = 52 - ex;
++				mag = mant >> sh;
++				bool exact = (mant & ((1ULL << sh) - 1)) == 0;
++				bool inrange = sign ? (mag <= 0x80000000ULL) : (mag <= 0x7FFFFFFFULL);
++				z = exact && inrange;
++			}
++			res = sign ? (uint32_t)(0 - mag) : (uint32_t)mag;
++		}
++		virt_compat_set_xreg(saved_state64(state), instr & 31, res, false);
++		saved_state64(state)->cpsr = (saved_state64(state)->cpsr & ~(PSR64_N | PSR64_Z | PSR64_C | PSR64_V)) | (z ? PSR64_Z : 0);
+ 	} else {
+ 		return false;
+ 	}

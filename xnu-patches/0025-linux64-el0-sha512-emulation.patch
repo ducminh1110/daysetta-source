@@ -1,0 +1,68 @@
+EL0 emulation of SHA512H/H2/SU0/SU1 (FEAT_SHA512): BoringSSL (Chrome) assumes them on Apple targets; the Neoverse-N1 host has none (SIGILL in the browser process, instruction 0xcec08230). Verified: SHA-512(abc) computed with the four instructions equals hashlib's.
+
+diff --git a/osfmk/arm64/sleh.c b/osfmk/arm64/sleh.c
+--- a/osfmk/arm64/sleh.c
++++ b/osfmk/arm64/sleh.c
+@@ -1337,6 +1337,51 @@
+ }
+ 
+ /*
++ * SHA512H, SHA512H2, SHA512SU0 and SHA512SU1 (FEAT_SHA512) of the user's NEON registers, in plain 64-bit words. Apple's CPUs
++ * have them and BoringSSL (Chrome) assumes them on Apple targets without asking: the Neoverse-N1 host has no SHA-512 (SIGILL
++ * in the browser process on its first SHA-384/512). optnone as virt_compat_sha3: the optimizer must not turn the arithmetic
++ * back into the instruction being emulated.
++ */
++#define VC_ROR64(x, n) (((x) >> (n)) | ((x) << (64 - (n))))
++static __attribute__((noinline, optnone)) void
++virt_compat_sha512(uint32_t instr, arm_neon_saved_state64_t *n)
++{
++	uint64_t *d = (uint64_t *)&n->v.q[instr & 31];
++	uint64_t *a = (uint64_t *)&n->v.q[(instr >> 5) & 31];
++	uint64_t *m = (uint64_t *)&n->v.q[(instr >> 16) & 31];
++	uint64_t w0 = d[0], w1 = d[1], x0 = a[0], x1 = a[1], y0 = m[0], y1 = m[1], lo, hi, t, s;
++
++	if ((instr & 0xFFFFFC00) == 0xCEC08000) {	/* SHA512SU0 Vd.2D, Vn.2D */
++		s = VC_ROR64(w1, 1) ^ VC_ROR64(w1, 8) ^ (w1 >> 7);
++		lo = w0 + s;
++		s = VC_ROR64(x0, 1) ^ VC_ROR64(x0, 8) ^ (x0 >> 7);
++		hi = w1 + s;
++	} else if ((instr & 0xFFE0FC00) == 0xCE608800) {	/* SHA512SU1 Vd.2D, Vn.2D, Vm.2D */
++		s = VC_ROR64(x1, 19) ^ VC_ROR64(x1, 61) ^ (x1 >> 6);
++		hi = w1 + s + y1;
++		s = VC_ROR64(x0, 19) ^ VC_ROR64(x0, 61) ^ (x0 >> 6);
++		lo = w0 + s + y0;
++	} else if ((instr & 0xFFE0FC00) == 0xCE608000) {	/* SHA512H Qd, Qn, Vm.2D */
++		s = VC_ROR64(y1, 14) ^ VC_ROR64(y1, 18) ^ VC_ROR64(y1, 41);
++		hi = (y1 & x0) ^ (~y1 & x1);
++		hi = hi + s + w1;
++		t = hi + y0;
++		s = VC_ROR64(t, 14) ^ VC_ROR64(t, 18) ^ VC_ROR64(t, 41);
++		lo = (t & y1) ^ (~t & x0);
++		lo = lo + s + w0;
++	} else {	/* SHA512H2 Qd, Qn, Vm.2D */
++		s = VC_ROR64(y0, 28) ^ VC_ROR64(y0, 34) ^ VC_ROR64(y0, 39);
++		hi = (x0 & y1) ^ (x0 & y0) ^ (y1 & y0);
++		hi = hi + s + w1;
++		s = VC_ROR64(hi, 28) ^ VC_ROR64(hi, 34) ^ VC_ROR64(hi, 39);
++		lo = (hi & y0) ^ (hi & y1) ^ (y1 & y0);
++		lo = lo + s + w0;
++	}
++	d[0] = lo;
++	d[1] = hi;
++}
++
++/*
+  * FRINT32Z, FRINT32X, FRINT64Z, FRINT64X (FEAT_FRINTTS, scalar S and D) of the user's NEON registers: round to an integral value
+  * that fits a 32/64-bit signed integer (toward zero for Z, to nearest-even for X, the default FPCR rounding), or give the most
+  * negative integer (as a float) when the operand is NaN, infinite or does not fit. JavaScriptCore's JIT emits them (Math.trunc,
+@@ -1502,6 +1547,10 @@
+ 	} else if ((instr & 0xFFC08000) == 0xCE000000 || (instr & 0xFFE0FC00) == 0xCE608C00 || (instr & 0xFFE00000) == 0xCE800000) {
+ 		/* FEAT_SHA3 EOR3 / BCAX / RAX1 / XAR, on the user's NEON registers */
+ 		virt_compat_sha3(instr, &current_thread()->machine.uNeon->ns_64);
++	} else if ((instr & 0xFFFFFC00) == 0xCEC08000 || (instr & 0xFFE0FC00) == 0xCE608000 || (instr & 0xFFE0FC00) == 0xCE608400 ||
++	    (instr & 0xFFE0FC00) == 0xCE608800) {
++		/* FEAT_SHA512 SHA512SU0 / H / H2 / SU1, on the user's NEON registers */
++		virt_compat_sha512(instr, &current_thread()->machine.uNeon->ns_64);
+ 	} else if ((instr & 0xFFFE7C00) == 0x1E284000 || (instr & 0xFFFE7C00) == 0x1E684000) {
+ 		/* FRINT32Z/32X/64Z/64X (FEAT_FRINTTS), scalar single and double */
+ 		virt_compat_frint(instr, &current_thread()->machine.uNeon->ns_64);

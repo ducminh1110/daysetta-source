@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>DaySetta Setup</title>
+<style>
+:root{--bg1:#e8edf5;--bg2:#f7f3ee;--card:rgba(255,255,255,.94);--line:#d5d8de;--txt:#1d1d1f;--sub:#6e6e73;--acc:#0a6cff;--ok:#30a14e;--bad:#d93025;--field:#fff}
+@media(prefers-color-scheme:dark){:root{--bg1:#10131a;--bg2:#1b1620;--card:rgba(40,40,44,.94);--line:#46464c;--txt:#f5f5f7;--sub:#a1a1a8;--acc:#4c9aff;--field:#2c2c30}}
+*{box-sizing:border-box}html,body{height:100%;margin:0}
+body{font:15px/1.45 -apple-system,BlinkMacSystemFont,"SF Pro Text","Inter",system-ui,"Segoe UI",sans-serif;color:var(--txt);background:linear-gradient(135deg,var(--bg1),var(--bg2));display:grid;place-items:center;overflow:hidden;-webkit-user-select:none;user-select:none}
+.wrap{width:min(760px,94vw);height:min(600px,92vh);display:flex;flex-direction:column}
+.card{flex:1;background:var(--card);border:1px solid var(--line);border-radius:18px;padding:34px 44px;overflow:auto;box-shadow:0 8px 24px #0001}
+h1{font-size:30px;line-height:1.15;margin:0 0 6px;font-weight:700;letter-spacing:-.4px}
+.lead{color:var(--sub);margin:0 0 22px}
+.nav{display:flex;justify-content:space-between;align-items:center;margin-top:16px}
+button{font:inherit;border:0;border-radius:999px;padding:8px 26px;cursor:pointer}
+.go{background:var(--acc);color:#fff;font-weight:600}.go:disabled{opacity:.35;cursor:default}
+.back{background:transparent;color:var(--acc)}
+.list{border:1px solid var(--line);border-radius:12px;overflow:hidden;background:var(--field)}
+.item{display:flex;align-items:center;gap:12px;padding:11px 14px;border-bottom:1px solid var(--line);cursor:pointer}.item:last-child{border:0}
+.item.sel{background:color-mix(in srgb,var(--acc) 14%,transparent)}.item .t{flex:1}.item .s{color:var(--sub);font-size:13px}
+.dot{width:18px;height:18px;border-radius:9px;border:2px solid var(--line);flex:none}.sel .dot{border:5px solid var(--acc)}
+.pill{font-size:12px;border-radius:9px;padding:1px 9px;background:color-mix(in srgb,var(--acc) 15%,transparent);color:var(--acc);margin-left:6px;white-space:nowrap}
+.pill.ok{background:#30a14e22;color:var(--ok)}.pill.no{background:#d9302522;color:var(--bad)}.pill.warn{background:#ff9f0a22;color:#c77700}
+.row{display:flex;gap:14px;align-items:center;margin:10px 0}.row label{width:150px;color:var(--sub)}
+input[type=text],input[type=password]{flex:1;font:inherit;color:var(--txt);background:var(--field);border:1px solid var(--line);border-radius:8px;padding:7px 10px;-webkit-user-select:text;user-select:text}
+input[type=range]{flex:1}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+.gcard{border:2px solid var(--line);border-radius:14px;padding:18px;cursor:pointer;background:var(--field)}.gcard.sel{border-color:var(--acc)}
+.gcard h3{margin:6px 0}.gcard p{color:var(--sub);margin:0;font-size:13.5px}.big{font-size:34px}
+.bar{height:10px;border-radius:5px;background:var(--line);overflow:hidden;margin:14px 0}.bar i{display:block;height:100%;background:var(--acc);transition:width .4s}
+.stg{display:flex;gap:10px;align-items:center;padding:5px 0;color:var(--sub)}.stg.run{color:var(--txt);font-weight:600}.stg.done{color:var(--txt)}
+.stg b{width:20px;text-align:center}
+.layout{display:flex;height:26px;border-radius:7px;overflow:hidden;margin:10px 0 4px;border:1px solid var(--line)}.layout div{display:grid;place-items:center;font-size:11px;color:#fff;overflow:hidden;white-space:nowrap}
+.warn{color:#c77700;font-size:13px}.err{color:var(--bad)}
+pre{max-height:130px;overflow:auto;background:var(--field);border:1px solid var(--line);border-radius:8px;padding:8px;font:11.5px ui-monospace,Menlo,monospace;white-space:pre-wrap}
+.logo{font-size:56px;margin-bottom:8px}
+</style></head><body><div class="wrap"><div class="card" id="card"></div><div class="nav" id="nav"></div></div>
+<script>
+const $=s=>document.querySelector(s),api=(p,b)=>fetch('/api/'+p,b===undefined?{}:{method:'POST',body:JSON.stringify(b)}).then(r=>r.json());
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const GB=1024**3, fmtGB=b=>(b/GB).toFixed(b>=100*GB?0:1)+' GB';
+const S={page:0,probe:null,feed:null,pre:null,disk:null,macos_gb:128,ipsw:null,customUrl:'',full:'',name:'',pw:'',pw2:'',auto:false,graphics:null,wifi:null};
+const EFI=.5,BASE=8,WORK=30;
+const pages=[
+ {id:'welcome',next:'Continue',render(){return `<div style="text-align:center;padding-top:50px"><div class="logo">🪐</div><h1 style="font-size:40px">Welcome to DaySetta</h1><p class="lead">macOS on any ARM64 machine.<br>This installer prepares a small Linux base and installs macOS on top of it.</p></div>`}},
+ {id:'check',title:'Checking this machine',lead:'DaySetta looks at what the processor has and adapts macOS to it automatically.',async load(){S.probe=S.probe||await api('probe');S.pre=await api('preflight')},
+  render(){const p=S.probe,c=p.cpu;return `<div class="list">${c.features.map(f=>`<div class="item" style="cursor:default"><div class="t">${esc(f.label)}<div class="s">${f.native?'Built into the processor: used directly':esc(f.cover)}</div></div><span class="pill ${f.native?'ok':'warn'}">${f.native?'Native':'Covered'}</span></div>`).join('')}</div>
+   <p class="lead" style="margin-top:14px">${esc(c.name)} · ${c.cores} cores · ${(p.memory.total_mb/1024).toFixed(1)} GB memory · ${p.firmware.uefi?'UEFI':'no UEFI'}${p.network.online?'':' · <span class="err">offline</span>'}</p>
+   ${p.problems.map(x=>`<p class="err">${esc(x)}</p>`).join('')}${S.pre&&!S.pre.ready?`<p class="warn">Not ready: ${S.pre.items.filter(i=>!i.ok).map(i=>esc(i.name)).join(', ')}.</p>`:''}`},
+  ok(){return S.probe&&S.probe.problems.length===0}},
+ {id:'network',title:'Connect to the internet',lead:'macOS is downloaded from Apple (about 14 GB are needed).',async load(){S.probe=await api('probe');S.wifi=await api('wifi/scan')},
+  render(){if(S.probe.network.online)return `<div class="list"><div class="item" style="cursor:default"><div class="t">Connected<div class="s">This machine can reach the internet.</div></div><span class="pill ok">Online</span></div></div>`;
+   const n=(S.wifi&&S.wifi.networks)||[];return `<div class="list">${n.map(x=>`<div class="item" data-join="${esc(x.ssid)}" data-sec="${esc(x.security)}"><div class="t">${esc(x.ssid)}<div class="s">${esc(x.security||'Open')}</div></div><span class="s">${x.signal}%</span></div>`).join('')||'<div class="item" style="cursor:default"><div class="t s">No networks found. Connect a network cable.</div></div>'}</div><p><button class="back" id="rescan">Scan again</button></p>`},
+  bind(){document.querySelectorAll('[data-join]').forEach(e=>e.onclick=async()=>{const pw=e.dataset.sec&&e.dataset.sec!=='--'?prompt('Password for “'+e.dataset.join+'”'):'';if(pw===null)return;e.style.opacity=.5;await api('wifi/connect',{ssid:e.dataset.join,password:pw});S.probe=await api('probe');render()});const r=$('#rescan');if(r)r.onclick=()=>show()},
+  ok(){return S.probe.network.online}},
+ {id:'disk',title:'Where should DaySetta be installed?',lead:'The whole disk is erased. Everything on it is lost.',async load(){S.probe=await api('probe')},
+  render(){const ds=S.probe.disks;return `<div class="list">${ds.map(d=>`<div class="item ${S.disk===d.path?'sel':''}" data-disk="${d.path}" ${d.installer_media?'style="opacity:.4;pointer-events:none"':''}><div class="dot"></div><div class="t">${esc(d.model||d.path)}<div class="s">${d.path} · ${fmtGB(d.size)} · ${d.bus||'disk'}${d.partitions.length?' · '+d.partitions.length+' partitions':' · empty'}</div></div>${d.installer_media?'<span class="pill no">Installer</span>':''}</div>`).join('')||'<div class="item" style="cursor:default"><div class="t s">No disk found.</div></div>'}</div>${disk_layout()}`},
+  bind(){document.querySelectorAll('[data-disk]').forEach(e=>e.onclick=()=>{S.disk=e.dataset.disk;const d=disk();const max=Math.floor(d.size/GB-EFI-BASE-WORK-1);S.macos_gb=Math.min(Math.max(64,S.macos_gb),max);render()});const r=$('#sz');if(r)r.oninput=()=>{S.macos_gb=+r.value;$('#szv').textContent=S.macos_gb+' GB';$('#lay').innerHTML=layout()}},
+  ok(){const d=disk();return d&&d.size/GB>=EFI+BASE+WORK+64+1}},
+ {id:'macos',title:'Which version of macOS?',lead:'DaySetta downloads macOS from Apple and installs it for you.',async load(){S.feed=S.feed||await api('feed');if(!S.ipsw&&S.feed.images.length)S.ipsw=S.feed.images.find(i=>i.tested)||null},
+  render(){const f=S.feed;return `${f.error?`<p class="err">${esc(f.error)}</p>`:''}<div class="list">${f.images.slice(0,12).map(i=>`<div class="item ${S.ipsw&&S.ipsw.url===i.url?'sel':''}" data-img="${i.url}" ${i.tested?'':'style="opacity:.45;pointer-events:none"'}><div class="dot"></div><div class="t">macOS ${esc(i.version)} <span class="s">(${esc(i.build)})</span><div class="s">${esc(i.date)} · ${fmtGB(i.size)} download image</div></div>${i.tested?'<span class="pill ok">Supported</span>':'<span class="pill warn">Not supported yet</span>'}</div>`).join('')}</div>
+`},
+  bind(){document.querySelectorAll('[data-img]').forEach(e=>e.onclick=()=>{S.ipsw=S.feed.images.find(i=>i.url===e.dataset.img);render()})},
+  ok(){return !!S.ipsw}},
+ {id:'account',title:'Create your account',lead:'This is the administrator account of macOS.',
+  render(){return `<div class="row"><label>Full name</label><input type="text" id="fn" value="${esc(S.full)}"></div><div class="row"><label>Account name</label><input type="text" id="un" value="${esc(S.name)}"></div>
+   <div class="row"><label>Password</label><input type="password" id="p1" value="${esc(S.pw)}"></div><div class="row"><label>Verify</label><input type="password" id="p2" value="${esc(S.pw2)}"></div>
+   <div class="row"><label></label><label style="width:auto;color:var(--txt)"><input type="checkbox" id="au" ${S.auto?'checked':''}> Log in automatically</label></div><p class="lead" id="am"></p>`},
+  bind(){const u=()=>{S.full=$('#fn').value;S.pw=$('#p1').value;S.pw2=$('#p2').value;S.auto=$('#au').checked;if(!S.nameTouched)S.name=S.full.toLowerCase().replace(/[^a-z0-9]/g,'').slice(0,20);$('#un').value=S.name;msg();nextState()};
+   $('#fn').oninput=u;$('#p1').oninput=u;$('#p2').oninput=u;$('#au').onchange=u;$('#un').oninput=e=>{S.nameTouched=true;S.name=e.target.value;msg();nextState()};msg()
+   function msg(){$('#am').textContent=S.pw&&S.pw2&&S.pw!==S.pw2?'The passwords do not match.':/^[a-z_][a-z0-9_-]*$/.test(S.name)||!S.name?'':'The account name uses lowercase letters, digits, - and _.'}},
+  ok(){return S.full&&/^[a-z_][a-z0-9_-]{0,30}$/.test(S.name)&&S.pw.length>=4&&S.pw===S.pw2}},
+ {id:'graphics',title:'Choose the graphics type',lead:'You can change this later in DaySetta Configurator.',
+  render(){const r=S.probe.recommended_graphics;if(!S.graphics)S.graphics=r;const c=(k,i,t,d)=>`<div class="gcard ${S.graphics===k?'sel':''}" data-g="${k}"><div class="big">${i}</div><h3>${t}${r===k?' <span class="pill ok">Recommended</span>':''}</h3><p>${d}</p></div>`;
+   return `<div class="two">${c('full','🎮','Full','For a machine with a physical GPU: hardware graphics, the smoothest macOS.')}${c('minimal','🖥','Minimal','For a virtual machine or a machine without a usable GPU: macOS draws on the processor.')}</div><p class="lead" style="margin-top:14px">${esc(S.probe.graphics_reason)}</p>`},
+  bind(){document.querySelectorAll('[data-g]').forEach(e=>e.onclick=()=>{S.graphics=e.dataset.g;render()})},ok(){return !!S.graphics}},
+ {id:'summary',title:'Ready to install',next:'Install',lead:'Review your choices.',
+  render(){const d=disk();return `<div class="list"><div class="item" style="cursor:default"><div class="t">Disk<div class="s">${esc(d.model||d.path)} · ${d.path} · will be erased</div></div></div>
+   <div class="item" style="cursor:default"><div class="t">macOS<div class="s">${esc(S.ipsw.version)} ${esc(S.ipsw.build)} · ${S.macos_gb} GB</div></div></div>
+   <div class="item" style="cursor:default"><div class="t">Account<div class="s">${esc(S.full)} (${esc(S.name)})${S.auto?' · automatic login':' · login window'}</div></div></div>
+   <div class="item" style="cursor:default"><div class="t">Graphics<div class="s">${S.graphics==='full'?'Full (physical GPU)':'Minimal (virtual GPU)'}</div></div></div></div>${disk_layout(true)}
+   ${S.pre&&!S.pre.ready?`<p class="warn">This installer image cannot complete a real installation yet: ${S.pre.items.filter(i=>!i.ok).map(i=>esc(i.name)+' ('+esc(i.hint)+')').join('; ')}.</p>`:''}`}},
+ {id:'install',noNav:true,render(){return `<h1>Installing DaySetta</h1><p class="lead" id="il">Starting…</p><div class="bar"><i id="ib" style="width:0"></i></div><p class="s" id="ie" style="color:var(--sub);margin:0 0 14px"></p><div id="is"></div><details style="margin-top:10px"><summary style="color:var(--sub)">Details</summary><pre id="ilog"></pre></details>`}},
+ {id:'done',noNav:true,render(){return `<div style="text-align:center;padding-top:60px"><div class="logo">✅</div><h1>DaySetta is installed</h1><p class="lead">Remove the installation media and restart.<br>The machine starts straight into macOS.</p><button class="go" id="rb">Restart</button></div>`},bind(){$('#rb').onclick=()=>api('reboot',{})}}
+];
+const disk=()=>S.probe&&S.probe.disks.find(d=>d.path===S.disk);
+function layout(){const d=disk(),t=d.size/GB,seg=[['EFI',EFI,'#8e8e93'],['Base',BASE,'#5e5ce6'],['macOS',S.macos_gb,'#0a84ff']];const used=seg.reduce((a,s)=>a+s[1],0);if(t>used)seg.push(['Free',t-used,'#c7c7cc']);
+ return seg.map(s=>`<div style="width:${s[1]/t*100}%;background:${s[2]}">${s[1]/t>.07?s[0]:''}</div>`).join('')}
+function disk_layout(ro){const d=disk();if(!d)return '';const max=Math.floor(d.size/GB-EFI-BASE-WORK-1);if(ro)return `<div class="layout" id="lay">${layout()}</div>`;
+ return `<div class="row" style="margin-top:18px"><label>macOS disk size</label><input type="range" id="sz" min="64" max="${Math.max(64,max)}" value="${S.macos_gb}"><b id="szv" style="width:70px;text-align:right">${S.macos_gb} GB</b></div><div class="layout" id="lay">${layout()}</div><p class="s" style="color:var(--sub);font-size:12px;margin:0">macOS lives in a disk image file on the DaySetta partition: it only uses the space it needs, up to the size above. About ${WORK} GB more is needed while installing and is given back afterwards.</p>`}
+async function show(){const p=pages[S.page];$('#card').innerHTML=`<div style="color:var(--sub)">Loading…</div>`;try{p.load&&await p.load()}catch(e){}render()}
+function nextState(){const p=pages[S.page];const g=$('#go');if(g)g.disabled=p.ok?!p.ok():false}
+function render(){const p=pages[S.page];$('#card').innerHTML=(p.title?`<h1>${p.title}</h1><p class="lead">${p.lead||''}</p>`:'')+p.render();p.bind&&p.bind();
+ $('#nav').innerHTML=p.noNav?'':`<button class="back" id="bk" ${S.page===0?'style="visibility:hidden"':''}>Back</button><button class="go" id="go">${p.next||'Continue'}</button>`;
+ if(!p.noNav){$('#bk').onclick=()=>{S.page--;show()};$('#go').onclick=()=>{if(p.id==='summary'){if(!confirm('Erase '+S.disk+' and install DaySetta?'))return;start();return}S.page++;show()};nextState()}}
+async function start(){const cfg={disk:S.disk,macos_gb:S.macos_gb,ipsw:S.ipsw,graphics:S.graphics,hostname:S.name+'-mac',user:{full_name:S.full,name:S.name,password:S.pw,autologin:S.auto}};
+ const r=await api('install',cfg);if(r.error){alert(r.error);return}S.page=pages.findIndex(p=>p.id==='install');render();poll()}
+const fmtT=s=>s==null?'':s<90?'about a minute':s<5400?Math.round(s/60)+' minutes':(s/3600).toFixed(1)+' hours';
+async function poll(){const st=await api('state');const stg=st.stages;
+ $('#is').innerHTML=stg.map(s=>`<div class="stg ${s.status==='running'?'run':s.status==='done'?'done':''}"><b>${s.status==='done'?'✓':s.status==='running'?'●':'○'}</b>${esc(s.label)}${s.status==='running'&&s.detail?` <span style="font-weight:400;color:var(--sub)">— ${esc(s.detail)}</span>`:''}</div>`).join('');
+ $('#ib').style.width=(st.overall*100).toFixed(1)+'%';$('#il').textContent=st.phase==='error'?'The installation stopped.':st.phase==='cancelled'?'Cancelled.':Math.round(st.overall*100)+'% complete';
+ $('#ie').textContent=st.phase==='running'&&st.eta_s!=null?'About '+fmtT(st.eta_s)+' remaining':st.phase==='error'?st.error:'';
+ $('#ilog').textContent=st.log.join('\n');
+ if(st.phase==='done'){S.page=pages.findIndex(p=>p.id==='done');render();return}
+ if(st.phase==='running')setTimeout(poll,1000)}
+show();
+</script></body></html>

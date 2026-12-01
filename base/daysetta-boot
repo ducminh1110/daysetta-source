@@ -1,0 +1,63 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-2.0-only
+# The Linux base's job: start the hosted macOS from /etc/daysetta/daysetta.conf and stay until it ends.
+# Exit: 0 macOS shut down (the unit powers the machine off), 2 XNU panic, 3 ended otherwise (the unit restarts the machine).
+set -u
+. /etc/daysetta/daysetta.conf
+L=/usr/lib/daysetta; LOG=/var/log/daysetta; mkdir -p "$LOG" /run/daysetta
+FB_DUMP=/dev/shm/xnu-fb.raw; INPUT_IN=/var/tmp/xnu-input; CONSOLE_IN=/var/tmp/console-in; KEYSTORE=/var/tmp/xnu-keystore.bin
+NCPU=$(nproc --all)
+eval "$($L/hostcaps --env)"			# HOST_PAC, AUTO_CPUS, ...
+[ "${CPUS:-auto}" = auto ] && CPUS=$AUTO_CPUS
+[ "$CPUS" -gt "$NCPU" ] && CPUS=$NCPU
+CARVE_MB_NOW=$(cat /sys/module/fki/parameters/carve_mb 2>/dev/null || echo 0)
+# the request is the kernel collection + boot data + this much RAM, and has to fit in the carve-out: leave a margin
+[ "${RAM_MB:-auto}" = auto ] && RAM_MB=$((CARVE_MB_NOW - 512))
+# XNU sizes its zone map and compressor from the RAM it is given and lays them out in a fixed kernel address range: from about 10 GB on they
+# no longer fit ("kmem_range_init: vm_map_store_lookup_hole() failing", a panic at boot). 7900 MB is what the kernel is proven with.
+[ "$RAM_MB" -gt 7900 ] && RAM_MB=7900
+# the macOS framebuffer is the display's native mode (the efi/simple/KMS framebuffer Linux got from the firmware)
+if [ "${FB_WIDTH:-auto}" = auto ] && [ -r /sys/class/graphics/fb0/virtual_size ]; then
+  IFS=, read -r FB_WIDTH FB_HEIGHT < /sys/class/graphics/fb0/virtual_size
+fi
+FB_WIDTH=${FB_WIDTH:-1280}; FB_HEIGHT=${FB_HEIGHT:-800}; [ "$FB_WIDTH" = auto ] && FB_WIDTH=1280; [ "$FB_HEIGHT" = auto ] && FB_HEIGHT=800
+: > "$CONSOLE_IN"; : > "$INPUT_IN"; : > "$FB_DUMP"; rm -f "$KEYSTORE"; truncate -s 1M "$KEYSTORE"
+ln -sf "$FB_DUMP" /var/tmp/xnu-fb.raw
+# the hosted system's network (xnu0, 192.168.77.1/24; macOS has 192.168.77.2): NAT out of whatever uplink Linux has
+if ip link show xnu0 >/dev/null 2>&1; then
+  ip addr replace 192.168.77.1/24 dev xnu0; ip link set xnu0 up
+  sysctl -qw net.ipv4.ip_forward=1
+  nft -f - <<'NFT' 2>/dev/null || true
+table ip daysetta { chain post { type nat hook postrouting priority 100; ip saddr 192.168.77.0/24 oifname != "xnu0" masquerade } }
+NFT
+  pgrep -x dnsmasq >/dev/null || dnsmasq -k --interface=xnu0 --bind-interfaces --dhcp-range=192.168.77.2,192.168.77.2,12h \
+    --dhcp-option=3,192.168.77.1 --dhcp-option=6,192.168.77.1 --no-resolv --server=1.1.1.1 --server=8.8.8.8 --pid-file=/run/daysetta/dnsmasq.pid \
+    >"$LOG/dnsmasq.log" 2>&1 &
+fi
+# Linux's device interrupts stay off the CPUs XNU runs on (a CPU in XNU's kernel holds Linux's interrupts until its next host call)
+if [ "$NCPU" -gt "$CPUS" ]; then
+  MASK=$(printf '%x' $(( ((1 << NCPU) - 1) & ~((1 << CPUS) - 1) )))
+  for f in /proc/irq/default_smp_affinity /proc/irq/*/smp_affinity; do echo "$MASK" > "$f" 2>/dev/null || true; done
+fi
+# GPU: "full" starts the DRM bridge (the plugin then uses the machine's GPU through Mesa Vulkan); "minimal" is CPU Metal
+if [ "${GPU_MODE:-minimal}" = full ] && [ -e /dev/dri/renderD128 ]; then
+  systemctl start daysetta-gpu.service || echo "daysetta-boot: GPU bridge did not start: macOS runs on CPU Metal" >&2
+fi
+# the display and the machine's keyboard and pointer
+systemctl start daysetta-display.service
+START=$(date +%s)
+insmod "$L/xnu.ko" mode=3 cpus="$CPUS" ram_mb="$RAM_MB" image="$IMAGE" trustcache="$TRUSTCACHE" disk="$DISK" \
+  root_uuid="$ROOT_UUID" boot_uuid="$BOOT_UUID" preboot_uuid="$BOOT_UUID" console_in="$CONSOLE_IN" input_in="$INPUT_IN" \
+  fb_dump="$FB_DUMP" fb_width="$FB_WIDTH" fb_height="$FB_HEIGHT" fb_dump_ms=33 keystore="$KEYSTORE" bootargs="\"$BOOTARGS\"" \
+  > /var/tmp/xnu-insmod.log 2>&1 < /dev/null &
+IP=$!
+trap 'echo 1 > /sys/module/xnu/parameters/stop_run; wait $IP' TERM
+wait $IP
+{ cat /var/tmp/xnu-insmod.log; journalctl -k -q -o short-monotonic --no-pager --since @"$START" | grep -a "fki:"; } > "$LOG/run-$(date +%Y%m%d-%H%M%S).log"
+ls -1t "$LOG"/run-*.log | tail -n +11 | xargs -r rm -f
+RES=3
+if lsmod | grep -q '^xnu '; then rmmod xnu 2>/dev/null; fi
+if grep -aq "XNU panic" "$(ls -1t "$LOG"/run-*.log | head -1)"; then RES=2
+elif grep -aq "run stopped by the host\|halt" "$(ls -1t "$LOG"/run-*.log | head -1)"; then RES=0; fi
+systemctl stop daysetta-gpu.service 2>/dev/null
+exit $RES

@@ -1,0 +1,15 @@
+xnu-patches: compile the kernel for what the host CPU has (armv8.2-a + crypto, pauth, lse, dotprod, rcpc, fp16) instead of armv8.5-a: the compiler used FEAT_LRCPC2 (stlurb, ldapur...) in lock code, which a Neoverse-N1 rejects (an EL1 "unknown" exception that once panicked the host, and a trap on every use).
+
+diff --git a/makedefs/MakeInc.def b/makedefs/MakeInc.def
+index c3969ff..5614ac6 100644
+--- a/makedefs/MakeInc.def
++++ b/makedefs/MakeInc.def
+@@ -92,7 +92,7 @@ MACHINE_FLAGS_ARM64_T8122 = -DARM64_BOARD_CONFIG_T8122_T8130		-mcpu=apple-m3
+ MACHINE_FLAGS_ARM64_T8132 = -DARM64_BOARD_CONFIG_T8132			-mcpu=apple-m4
+ MACHINE_FLAGS_ARM64_T8142 = -DARM64_BOARD_CONFIG_T8142 			-mcpu=apple-m4+memtag+predres2
+ 
+-MACHINE_FLAGS_ARM64_BCM2837 = -DARM64_BOARD_CONFIG_BCM2837 -march=armv8.5a+crypto
++MACHINE_FLAGS_ARM64_BCM2837 = -DARM64_BOARD_CONFIG_BCM2837 -march=armv8.2a+crypto+pauth+lse+dotprod+rcpc+fp16
+ MACHINE_FLAGS_ARM64_VMAPPLE = -DARM64_BOARD_CONFIG_VMAPPLE              -march=armv8.5a+sme2
+ 
+ 

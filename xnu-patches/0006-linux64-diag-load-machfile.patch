@@ -1,0 +1,13 @@
+Diagnostics: say why load_machfile refused an image (exec of a binary that ran before).
+
+diff --git a/bsd/kern/kern_exec.c b/bsd/kern/kern_exec.c
+--- a/bsd/kern/kern_exec.c
++++ b/bsd/kern/kern_exec.c
+@@ -2082,6 +2082,7 @@
+ 	boot_progress_process_stage(proc_getpid(p),p->p_name,"exec load_machfile returned");
+ 	if (lret != LOAD_SUCCESS) {
+ 		error = load_return_to_errno(lret);
++		kprintf("linux64: load_machfile failed for \"%s\" (pid %d): lret %d errno %d\n", imgp->ip_vp ? imgp->ip_vp->v_name : "?", proc_getpid(p), (int)lret, error);
+ 
+ 		KERNEL_DEBUG_CONSTANT(BSDDBG_CODE(DBG_BSD_PROC, BSD_PROC_EXITREASON_CREATE) | DBG_FUNC_NONE,
+ 		    proc_getpid(p), OS_REASON_EXEC, EXEC_EXIT_REASON_BAD_MACHO, 0, 0);

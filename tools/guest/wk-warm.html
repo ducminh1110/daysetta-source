@@ -1,0 +1,41 @@
+<!doctype html><meta charset=utf-8><title>warm</title>
+<style>
+body{font:16px -apple-system,sans-serif;margin:0;background:linear-gradient(135deg,#fdfbfb,#ebedee)}
+.g{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;padding:12px}
+.c{height:120px;border-radius:16px;box-shadow:0 8px 24px rgba(0,0,0,.25);padding:8px;color:#fff}
+.a{background:linear-gradient(45deg,#f06,#48f)}
+.b{background:radial-gradient(circle at 30% 30%,#ff0,#f80 60%,#a00)}
+.d{background:conic-gradient(#f00,#ff0,#0f0,#0ff,#00f,#f0f,#f00)}
+.e{backdrop-filter:blur(12px) saturate(1.6);background:rgba(255,255,255,.3);color:#000}
+.f{filter:blur(2px) drop-shadow(4px 4px 6px #000) hue-rotate(40deg);background:#3a7}
+.h{transform:perspective(400px) rotateY(25deg) rotateX(10deg);background:#c63;animation:sp 2s linear 3}
+.i{mix-blend-mode:multiply;background:#4af}
+.j{clip-path:polygon(50% 0,100% 50%,50% 100%,0 50%);background:#e49}
+.k{opacity:.6;transition:all .4s;background:#555}
+.l{text-shadow:0 0 6px #fff,2px 2px 3px #000;font:700 28px serif;background:#228}
+.m{border:4px dashed #fff;background:repeating-linear-gradient(45deg,#333,#333 8px,#666 8px,#666 16px)}
+.n{mask-image:linear-gradient(#000,transparent);background:#0a8}
+@keyframes sp{to{transform:perspective(400px) rotateY(385deg) rotateX(10deg)}}
+</style>
+<div class=g>
+<div class="c a">gradient</div><div class="c b">radial</div><div class="c d">conic</div><div class="c e">backdrop</div>
+<div class="c f">filter</div><div class="c h">3D</div><div class="c i">blend</div><div class="c j">clip</div>
+<div class="c k">opacity</div><div class="c l">Text shadow ÀÁẢ</div><div class="c m">dashed</div><div class="c n">mask</div>
+</div>
+<canvas id=cv width=500 height=200></canvas><canvas id=gl width=300 height=200></canvas>
+<svg width=300 height=150><defs><filter id=bl><feGaussianBlur stdDeviation=3 /></filter><linearGradient id=lg><stop offset=0 stop-color=red /><stop offset=1 stop-color=blue /></linearGradient></defs><circle cx=80 cy=75 r=60 fill=url(#lg) filter=url(#bl) /><path d="M160 20 Q200 140 280 30" stroke=#080 stroke-width=6 fill=none /></svg>
+<p style="font-size:40px;font-family:Georgia">The quick brown fox — Việt Nam 日本語 العربية 😀</p>
+<script>
+if(location.hash){const keep=location.hash.slice(1).split(',');document.querySelectorAll('.c').forEach(e=>{if(!keep.some(k=>e.classList.contains(k)))e.remove()});}
+const x=document.getElementById('cv').getContext('2d');
+let g=x.createLinearGradient(0,0,500,0);g.addColorStop(0,'#f0f');g.addColorStop(1,'#0ff');x.fillStyle=g;x.fillRect(0,0,500,200);
+x.shadowBlur=10;x.shadowColor='#000';x.font='40px sans-serif';x.fillStyle='#fff';x.fillText('canvas 2D',20,80);
+x.globalCompositeOperation='difference';x.beginPath();x.arc(250,100,60,0,7);x.fill();
+const gl=document.getElementById('gl').getContext('webgl');
+if(gl){const vs=gl.createShader(gl.VERTEX_SHADER);gl.shaderSource(vs,'attribute vec2 p;varying vec2 v;void main(){v=p;gl_Position=vec4(p,0,1);}');gl.compileShader(vs);
+const fs=gl.createShader(gl.FRAGMENT_SHADER);gl.shaderSource(fs,'precision mediump float;varying vec2 v;void main(){gl_FragColor=vec4(v*.5+.5,sin(v.x*8.)*.5+.5,1);}');gl.compileShader(fs);
+const pr=gl.createProgram();gl.attachShader(pr,vs);gl.attachShader(pr,fs);gl.linkProgram(pr);gl.useProgram(pr);
+const b=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,b);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,1,-1,-1,1,1,1]),gl.STATIC_DRAW);
+const l=gl.getAttribLocation(pr,'p');gl.enableVertexAttribArray(l);gl.vertexAttribPointer(l,2,gl.FLOAT,false,0,0);gl.drawArrays(gl.TRIANGLE_STRIP,0,4);document.title='warm gl ok';}else document.title='warm no gl';
+</script>
+<div style="height:100px;background:linear-gradient(#fff,#8af)"></div>

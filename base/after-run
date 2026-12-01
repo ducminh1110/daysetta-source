@@ -1,0 +1,15 @@
+#!/bin/bash
+# ExecStopPost of daysetta-macos: macOS shut down -> power off; it panicked or ended otherwise -> keep the panic where it can be read
+# (text console tty2, /var/log/daysetta/last-panic.txt) and restart the machine, but not in a loop (three restarts within ten minutes
+# leave the text console with the log).
+case "${EXIT_STATUS:-}" in
+  0) systemctl --no-block poweroff ;;
+  2|3) LOG=$(ls -1t /var/log/daysetta/run-*.log 2>/dev/null | head -1)
+       if [ -n "$LOG" ]; then grep -a -A3 "XNU panic" "$LOG" | cut -c1-300 > /var/log/daysetta/last-panic.txt; fi
+       now=$(date +%s)
+       { cat /var/lib/daysetta-restarts 2>/dev/null; echo $now; } | awk -v n=$now 'n-$1<600' > /var/lib/daysetta-restarts.new
+       mv /var/lib/daysetta-restarts.new /var/lib/daysetta-restarts
+       systemctl --no-block start daysetta-rescue.service
+       # a panic the machine can recover from is retried once in a while, after the message has been on screen for two minutes
+       if [ "$(wc -l < /var/lib/daysetta-restarts)" -lt 3 ]; then systemd-run -q --on-active=120 systemctl reboot; fi ;;
+esac

@@ -1,0 +1,25 @@
+# /etc/daysetta/daysetta.conf: what the installer decided; the Configurator (macOS) can change the keys under "Configurator".
+# Read by bash (daysetta-boot) and by systemd (EnvironmentFile of daysetta-fki.service): no comments after a value.
+# --- written by the installer, do not edit ---
+# DISK: the macOS disk, a sparse image file on the base partition
+DISK=/var/lib/daysetta/macos.img
+# ROOT_UUID: APFS UUID of the system volume; BOOT_UUID: the volume group UUID (Preboot/<uuid>)
+ROOT_UUID=
+BOOT_UUID=
+# IMAGE, TRUSTCACHE: names under /lib/firmware (xnu.ko loads them with request_firmware): kernel collection built from the installed macOS build, and its trust cache
+IMAGE=xnu/kc.bin
+TRUSTCACHE=xnu/trustcache-mac.bin
+# CARVE_BASE, CARVE_MB: fki's carve-out (kernel command line mem= leaves it to fki), see daysetta-carve
+CARVE_BASE=
+CARVE_MB=
+# --- Configurator ---
+# GPU_MODE: full = machine with a physical GPU (DRM bridge, hardware Metal); minimal = virtual GPU (CPU Metal)
+GPU_MODE=minimal
+# CPUS: XNU CPUs; auto = half of the host, 2..8
+CPUS=auto
+# RAM_MB: auto = the carve-out less a margin for the kernel collection and boot data
+RAM_MB=auto
+# FB_WIDTH, FB_HEIGHT: the macOS framebuffer; auto = the display native mode
+FB_WIDTH=auto
+FB_HEIGHT=auto
+BOOTARGS="amfi_get_out_of_my_way=1 lp-sip0=2062 slto_us=2000000 -no_slto_panic"

@@ -1,0 +1,19 @@
+#!/bin/sh
+# The installer is the command-line one (cli.py): plain questions and plain progress lines. By default it runs on tty1 (the
+# screen / VNC console); with dsi.serial on the kernel command line it runs on /dev/console (the serial console).
+P=/usr/lib/daysetta/xnulinux/installer
+export TERM=${TERM:-linux} LANG=C.UTF-8 HOME=${HOME:-/root}
+# the screen: the usual virtual-GPU drivers (harmless without the hardware), so the console shows on VNC / a monitor
+for m in virtio-gpu bochs qxl cirrus-qemu hyperv_drm vmwgfx ast; do modprobe -q $m 2>/dev/null; done
+case " $(cat /proc/cmdline) " in
+  *" dsi.serial "*) IO=/dev/console ;;
+  *) IO=/dev/tty1 ;;
+esac
+python3 $P/cli.py <$IO >$IO 2>&1
+rc=$?
+if [ $rc -ne 0 ]; then
+  # keep the message on the screen: systemd would restart the installer (and clear the screen) two seconds from now
+  printf '\nThe installer stopped. Press Enter to start it again (or power off the machine).\n' >$IO
+  read -r _ <$IO
+fi
+exit $rc

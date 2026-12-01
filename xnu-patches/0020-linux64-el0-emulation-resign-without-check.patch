@@ -1,0 +1,59 @@
+EL0 instruction emulation advances the PC and signs the state again without the old-signature check (JOP Hash Mismatch panic seen once in WebContent: a hosted kernel has nothing to protect with it, and the panic ended the run).
+
+diff --git a/osfmk/arm64/sleh.c b/osfmk/arm64/sleh.c
+--- a/osfmk/arm64/sleh.c
++++ b/osfmk/arm64/sleh.c
+@@ -1402,6 +1402,44 @@
+ 	dst[1] = 0;
+ }
+ 
++/*
++ * Advance the user PC past an instruction this CPU does not implement and sign the state again, without the check
++ * add_saved_state_pc makes first: a hosted kernel has no pointer authentication to defend (the hash is a stand-in), and a
++ * mismatch seen there (JOP Hash Mismatch, once, in WebContent after FRINT32Z emulation) ended the whole run for one user thread.
++ */
++static void
++virt_compat_skip_instruction(arm_saved_state_t *state)
++{
++#if HAS_APPLE_PAC
++	arm_saved_state64_t *s64 = saved_state64(state);
++	uint64_t pc = s64->pc + 4, lr = s64->lr, x16 = s64->x[16], x17 = s64->x[17];
++	uint32_t cpsr = s64->cpsr;
++	uint64_t intr = ml_pac_safe_interrupts_disable();
++	asm volatile (
++		"mov	x9, lr"				"\n"
++		"mov	x0, %[ss]"			"\n"
++		"mrs	x10, SPSel"			"\n"
++		"msr	SPSel, #1"			"\n"
++		"mov	x1, %[pc]"			"\n"
++		"mov	w2, %w[cpsr]"			"\n"
++		"mov	x3, %[lr]"			"\n"
++		"mov	x4, %[x16]"			"\n"
++		"mov	x5, %[x17]"			"\n"
++		"str	x1, [x0, %[SS64_PC]]"		"\n"
++		"bl	_ml_sign_thread_state"		"\n"
++		"msr	SPSel, x10"			"\n"
++		"mov	lr, x9"				"\n"
++		:
++		: [ss] "r"(state), [pc] "r"(pc), [cpsr] "r"(cpsr), [lr] "r"(lr), [x16] "r"(x16), [x17] "r"(x17),
++		  [SS64_PC] "i"(ss64_offsetof(pc))
++		: "x0", "x1", "x2", "x3", "x4", "x5", "x6", "x7", "x8", "x9", "x10", "x16", "x17", "memory"
++	);
++	ml_pac_safe_interrupts_restore(intr);
++#else
++	add_saved_state_pc(state, 4);
++#endif
++}
++
+ static bool
+ virt_compat_emulate(arm_saved_state_t *state, uint32_t instr)
+ {
+@@ -1502,7 +1540,7 @@
+ 	} else {
+ 		return false;
+ 	}
+-	add_saved_state_pc(state, 4);
++	virt_compat_skip_instruction(state);
+ 	return true;
+ }
+ 

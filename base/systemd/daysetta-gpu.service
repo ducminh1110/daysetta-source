@@ -1,0 +1,6 @@
+[Unit]
+Description=DaySetta: DRM bridge to the machine's GPU (GPU_MODE=full)
+
+[Service]
+ExecStart=/usr/lib/daysetta/xnudrmd
+Restart=no

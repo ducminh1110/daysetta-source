@@ -1,0 +1,88 @@
+EL0 emulation of FRINT32Z/32X/64Z/64X (FEAT_FRINTTS, scalar S/D): JavaScriptCore's JIT emits them without a feature check and the Neoverse-N1 host (ARMv8.2) raises SIGILL, killing WebContent. Verified against libm over 4M random operands.
+
+diff --git a/osfmk/arm64/sleh.c b/osfmk/arm64/sleh.c
+--- a/osfmk/arm64/sleh.c
++++ b/osfmk/arm64/sleh.c
+@@ -1336,6 +1336,72 @@
+ 	d[1] = hi;
+ }
+ 
++/*
++ * FRINT32Z, FRINT32X, FRINT64Z, FRINT64X (FEAT_FRINTTS, scalar S and D) of the user's NEON registers: round to an integral value
++ * that fits a 32/64-bit signed integer (toward zero for Z, to nearest-even for X, the default FPCR rounding), or give the most
++ * negative integer (as a float) when the operand is NaN, infinite or does not fit. JavaScriptCore's JIT emits them (Math.trunc,
++ * ToInt32 paths) with no feature check. Integer arithmetic on the register bits: the kernel is built without floating point.
++ */
++static __attribute__((noinline)) void
++virt_compat_frint(uint32_t instr, arm_neon_saved_state64_t *n)
++{
++	bool dbl = (instr & 0x00400000) != 0;
++	bool to64 = (instr & 0x00010000) != 0;
++	bool nearest = (instr & 0x00008000) != 0;
++	unsigned mb = dbl ? 52 : 23, bias = dbl ? 1023 : 127, eall = dbl ? 0x7FF : 0xFF;
++	uint64_t *src = (uint64_t *)&n->v.q[(instr >> 5) & 31];
++	uint64_t *dst = (uint64_t *)&n->v.q[instr & 31];
++	uint64_t bits = dbl ? src[0] : (src[0] & 0xFFFFFFFFull);
++	uint64_t sign = (bits >> (mb + (dbl ? 11 : 8))) & 1, frac = bits & ((1ULL << mb) - 1);
++	unsigned ex = (unsigned)((bits >> mb) & eall);
++	uint64_t mag = 0, result;
++	bool overflow = false;
++	int e = (int)ex - (int)bias;
++
++	if (ex == eall) {
++		overflow = true;
++	} else if (ex == 0 || e < -1) {
++		mag = 0;
++	} else if (e == -1) {
++		mag = (nearest && frac != 0) ? 1 : 0;	/* [0.5, 1): exactly 0.5 ties to even (0) */
++	} else if (e >= 64) {
++		overflow = true;
++	} else {
++		uint64_t mant = (1ULL << mb) | frac;
++		if (e >= (int)mb) {
++			mag = mant << (e - mb);
++		} else {
++			unsigned sh = mb - e;
++			uint64_t rem = mant & ((1ULL << sh) - 1), half = 1ULL << (sh - 1);
++			mag = mant >> sh;
++			if (nearest && (rem > half || (rem == half && (mag & 1)))) {
++				mag++;
++			}
++		}
++		if (e >= 63 && !(e == 63 && sign && mant == (1ULL << mb))) {
++			overflow = true;
++		}
++	}
++	if (!overflow) {
++		uint64_t pos = to64 ? 0x7FFFFFFFFFFFFFFFull : 0x7FFFFFFFull;
++		if (sign ? (mag > pos + 1) : (mag > pos)) {
++			overflow = true;
++		}
++	}
++	if (overflow) {
++		/* -2^31 or -2^63 as a float: sign, exponent bias + 31 / 63, zero fraction */
++		result = (sign ? 0 : 0) | (1ULL << (mb + (dbl ? 11 : 8))) | ((uint64_t)(bias + (to64 ? 63 : 31)) << mb);
++	} else if (mag == 0) {
++		result = sign << (mb + (dbl ? 11 : 8));
++	} else {
++		unsigned p = 63 - (unsigned)__builtin_clzll(mag);
++		uint64_t f = (p <= mb) ? (mag << (mb - p)) : (mag >> (p - mb));
++		result = (sign << (mb + (dbl ? 11 : 8))) | ((uint64_t)(bias + p) << mb) | (f & ((1ULL << mb) - 1));
++	}
++	dst[0] = result;
++	dst[1] = 0;
++}
++
+ static bool
+ virt_compat_emulate(arm_saved_state_t *state, uint32_t instr)
+ {
+@@ -1398,6 +1464,9 @@
+ 	} else if ((instr & 0xFFC08000) == 0xCE000000 || (instr & 0xFFE0FC00) == 0xCE608C00 || (instr & 0xFFE00000) == 0xCE800000) {
+ 		/* FEAT_SHA3 EOR3 / BCAX / RAX1 / XAR, on the user's NEON registers */
+ 		virt_compat_sha3(instr, &current_thread()->machine.uNeon->ns_64);
++	} else if ((instr & 0xFFFE7C00) == 0x1E284000 || (instr & 0xFFFE7C00) == 0x1E684000) {
++		/* FRINT32Z/32X/64Z/64X (FEAT_FRINTTS), scalar single and double */
++		virt_compat_frint(instr, &current_thread()->machine.uNeon->ns_64);
+ 	} else if ((instr & 0xFFFFFC00) == 0x1E7E0000) {
+ 		/*
+ 		 * FJCVTZS Wd, Dn (FEAT_JSCVT, JavaScriptCore): ToInt32 of a double, truncating toward zero, modulo 2^32. Z is set when

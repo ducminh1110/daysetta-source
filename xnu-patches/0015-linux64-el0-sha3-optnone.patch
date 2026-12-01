@@ -1,0 +1,97 @@
+EL0 SHA3 emulation without the optimizer: it turned the RAX1 arithmetic into a rax1 instruction, which the kernel then took itself (the hosted run ended). One optnone function does EOR3, BCAX, RAX1 and XAR.
+
+diff --git a/osfmk/arm64/sleh.c b/osfmk/arm64/sleh.c
+--- a/osfmk/arm64/sleh.c
++++ b/osfmk/arm64/sleh.c
+@@ -1299,6 +1299,43 @@
+ 	return 0;
+ }
+ 
++/*
++ * EOR3, BCAX, RAX1 and XAR (FEAT_SHA3) of the user's NEON registers (uNeon: linux64_el0_exception filled it at entry and
++ * linux64_el0_run reloads it at exit), in plain 64-bit words. optnone: with optimization the compiler turned the two-lane
++ * arithmetic back into the very instruction being emulated (rax1), which this kernel then took itself and ended the run.
++ */
++static __attribute__((noinline, optnone)) void
++virt_compat_sha3(uint32_t instr, arm_neon_saved_state64_t *n)
++{
++	uint64_t *d = (uint64_t *)&n->v.q[instr & 31];
++	uint64_t *a = (uint64_t *)&n->v.q[(instr >> 5) & 31];
++	uint64_t *r = (uint64_t *)&n->v.q[(instr >> 10) & 31];
++	uint64_t *m = (uint64_t *)&n->v.q[(instr >> 16) & 31];
++	uint64_t lo, hi;
++	unsigned sh;
++
++	if ((instr & 0xFFE0FC00) == 0xCE608C00) {	/* RAX1 Vd.2D, Vn.2D, Vm.2D: Vn ^ ROL(Vm, 1) */
++		lo = a[0] ^ ((m[0] << 1) | (m[0] >> 63));
++		hi = a[1] ^ ((m[1] << 1) | (m[1] >> 63));
++	} else if ((instr & 0xFFE00000) == 0xCE800000) {	/* XAR Vd.2D, Vn.2D, Vm.2D, #imm6: ROR(Vn ^ Vm, imm6) */
++		sh = (instr >> 10) & 63;
++		lo = a[0] ^ m[0];
++		hi = a[1] ^ m[1];
++		if (sh) {
++			lo = (lo >> sh) | (lo << (64 - sh));
++			hi = (hi >> sh) | (hi << (64 - sh));
++		}
++	} else if (instr & 0x00200000) {	/* BCAX Vd, Vn, Vm, Va: Vn ^ (Vm & ~Va) */
++		lo = a[0] ^ (m[0] & ~r[0]);
++		hi = a[1] ^ (m[1] & ~r[1]);
++	} else {	/* EOR3 Vd, Vn, Vm, Va: Vn ^ Vm ^ Va */
++		lo = a[0] ^ m[0] ^ r[0];
++		hi = a[1] ^ m[1] ^ r[1];
++	}
++	d[0] = lo;
++	d[1] = hi;
++}
++
+ static bool
+ virt_compat_emulate(arm_saved_state_t *state, uint32_t instr)
+ {
+@@ -1358,44 +1395,9 @@
+ 			virt_compat_set_xreg(ss, rt, value, false);
+ 		}
+ 		__builtin_arm_dmb(DMB_ISH);
+-	} else if ((instr & 0xFFC08000) == 0xCE000000) {
+-		/* FEAT_SHA3 EOR3 / BCAX (Vd.16B = Vn ^ Vm ^ Va, or Vn ^ (Vm & ~Va)), on the user's NEON registers (uNeon, which
+-		 * linux64_el0_exception filled at entry and linux64_el0_run reloads at exit). The kernel is built without NEON:
+-		 * plain 64-bit words. */
+-		arm_neon_saved_state64_t *n = &current_thread()->machine.uNeon->ns_64;
+-		uint64_t *d = (uint64_t *)&n->v.q[instr & 31], *a = (uint64_t *)&n->v.q[(instr >> 5) & 31];
+-		uint64_t *m = (uint64_t *)&n->v.q[(instr >> 16) & 31], *r = (uint64_t *)&n->v.q[(instr >> 10) & 31];
+-		uint64_t lo, hi;
+-		if (instr & 0x00200000) {
+-			lo = a[0] ^ (m[0] & ~r[0]);
+-			hi = a[1] ^ (m[1] & ~r[1]);
+-		} else {
+-			lo = a[0] ^ m[0] ^ r[0];
+-			hi = a[1] ^ m[1] ^ r[1];
+-		}
+-		d[0] = lo;
+-		d[1] = hi;
+-	} else if ((instr & 0xFFE0FC00) == 0xCE608C00) {
+-		/* RAX1 Vd.2D, Vn.2D, Vm.2D: Vn ^ ROL(Vm, 1) per lane */
+-		arm_neon_saved_state64_t *n = &current_thread()->machine.uNeon->ns_64;
+-		uint64_t *d = (uint64_t *)&n->v.q[instr & 31], *a = (uint64_t *)&n->v.q[(instr >> 5) & 31];
+-		uint64_t *m = (uint64_t *)&n->v.q[(instr >> 16) & 31];
+-		uint64_t lo = a[0] ^ ((m[0] << 1) | (m[0] >> 63)), hi = a[1] ^ ((m[1] << 1) | (m[1] >> 63));
+-		d[0] = lo;
+-		d[1] = hi;
+-	} else if ((instr & 0xFFE00000) == 0xCE800000) {
+-		/* XAR Vd.2D, Vn.2D, Vm.2D, #imm6: ROR(Vn ^ Vm, imm6) per lane */
+-		arm_neon_saved_state64_t *n = &current_thread()->machine.uNeon->ns_64;
+-		uint64_t *d = (uint64_t *)&n->v.q[instr & 31], *a = (uint64_t *)&n->v.q[(instr >> 5) & 31];
+-		uint64_t *m = (uint64_t *)&n->v.q[(instr >> 16) & 31];
+-		unsigned sh = (instr >> 10) & 63;
+-		uint64_t lo = a[0] ^ m[0], hi = a[1] ^ m[1];
+-		if (sh) {
+-			lo = (lo >> sh) | (lo << (64 - sh));
+-			hi = (hi >> sh) | (hi << (64 - sh));
+-		}
+-		d[0] = lo;
+-		d[1] = hi;
++	} else if ((instr & 0xFFC08000) == 0xCE000000 || (instr & 0xFFE0FC00) == 0xCE608C00 || (instr & 0xFFE00000) == 0xCE800000) {
++		/* FEAT_SHA3 EOR3 / BCAX / RAX1 / XAR, on the user's NEON registers */
++		virt_compat_sha3(instr, &current_thread()->machine.uNeon->ns_64);
+ 	} else if ((instr & 0xFFFFFC00) == 0x1E7E0000) {
+ 		/*
+ 		 * FJCVTZS Wd, Dn (FEAT_JSCVT, JavaScriptCore): ToInt32 of a double, truncating toward zero, modulo 2^32. Z is set when

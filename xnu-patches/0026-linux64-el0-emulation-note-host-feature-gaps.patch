@@ -1,0 +1,48 @@
+diff --git a/osfmk/arm64/sleh.c b/osfmk/arm64/sleh.c
+--- a/osfmk/arm64/sleh.c	2026-11-29 00:00:38.747471806 +0000
++++ b/osfmk/arm64/sleh.c	2026-11-29 00:00:38.749239420 +0000
+@@ -1604,6 +1604,36 @@
+ 	       (i & 0x3FFFFC00) == 0x08DFFC00 || (i & 0x3FFFFC00) == 0x089FFC00;            /* LDAR, STLR */
+ }
+ 
++/*
++ * Hybrid by construction: an instruction is emulated only when this CPU raised "undefined" for it, so a CPU that has the
++ * feature never gets here. Say once per boot which features the host lacks (visible with `log show` / dmesg), so a host's
++ * capability gaps are known without tracing.
++ */
++static void
++virt_compat_note_feature(uint32_t instr)
++{
++	static uint32_t noted;
++	const char *name;
++	uint32_t bit;
++	if (instr == 0xD500401F || instr == 0xD500403F || instr == 0xD500405F) {
++		name = "FEAT_FlagM/FlagM2 (CFINV, XAFLAG, AXFLAG)"; bit = 1;
++	} else if ((instr & 0xFF200400) == 0xF8200400) {
++		name = "FEAT_PAuth (LDRAA/LDRAB)"; bit = 2;
++	} else if ((instr & 0x3F200C00) == 0x19000000) {
++		name = "FEAT_LRCPC2 (LDAPUR/STLUR)"; bit = 4;
++	} else if ((instr & 0xFFC08000) == 0xCE000000 || (instr & 0xFFE0FC00) == 0xCE608C00 || (instr & 0xFFE00000) == 0xCE800000) {
++		name = "FEAT_SHA3 (EOR3/BCAX/RAX1/XAR) or FEAT_SHA512"; bit = 8;
++	} else if ((instr & 0xFFFE7C00) == 0x1E284000 || (instr & 0xFFFE7C00) == 0x1E684000) {
++		name = "FEAT_FRINTTS (FRINT32/64)"; bit = 16;
++	} else {
++		name = "an optional instruction"; bit = 32;
++	}
++	if (!(os_atomic_or_orig(&noted, bit, relaxed) & bit)) {
++		printf("virt-compat: host CPU lacks %s: emulating at EL0 (first use: %s[%d])\n", name,
++		    proc_best_name(current_proc()), proc_pid(current_proc()));
++	}
++}
++
+ static bool
+ virt_arm64e_compat_handle(arm_saved_state_t *state, uint32_t instr)
+ {
+@@ -1619,6 +1649,7 @@
+ 		return true;
+ 	}
+ 	if (virt_compat_emulate(state, instr)) {
++		virt_compat_note_feature(instr);
+ 		return true;
+ 	}
+ 	if (virt_compat_patched_form(instr)) {

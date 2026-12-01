@@ -1,0 +1,11 @@
+[Unit]
+Description=DaySetta host service for the macOS Configurator (network, bluetooth, drivers, display, power)
+After=network.target NetworkManager.service bluetooth.service
+
+[Service]
+ExecStart=/usr/bin/python3 /usr/lib/daysetta/daysetta-hostd.py
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target

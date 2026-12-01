@@ -1,0 +1,48 @@
+Executable-on-demand for regions with maximum protection RWX (JIT output): a user execute fault on a writable page of such a region makes the page RWX (amfi_get_out_of_my_way only). Ends the endless execute-fault loop of llvmpipe JIT code in malloc memory.
+
+diff --git a/osfmk/arm64/sleh.c b/osfmk/arm64/sleh.c
+--- a/osfmk/arm64/sleh.c
++++ b/osfmk/arm64/sleh.c
+@@ -187,6 +187,7 @@
+ static int is_alignment_fault(fault_status_t);
+ 
+ typedef void (*abort_handler_t)(arm_saved_state_t *, uint64_t, vm_offset_t, fault_status_t, vm_prot_t, expected_fault_handler_t);
++extern int linux64_amfi_off(void);
+ static void handle_user_abort(arm_saved_state_t *, uint64_t, vm_offset_t, fault_status_t, vm_prot_t, expected_fault_handler_t);
+ static void handle_kernel_abort(arm_saved_state_t *, uint64_t, vm_offset_t, fault_status_t, vm_prot_t, expected_fault_handler_t);
+ 
+@@ -2283,6 +2284,34 @@
+ 			return;
+ 		}
+ 
++		/*
++		 * LINUX64 (xnulinux): W^X on demand for regions that may be both written and executed (maximum protection
++		 * RWX: JIT output in malloc'd or mapped memory). A real CPU switches a JIT region between writable and
++		 * executable per thread; here a thread that executes on a page that is writable only (or writes to one that is
++		 * executable only) used to fault again and again without end (the host's log filled with the message and the
++		 * guest spun two CPUs). With amfi_get_out_of_my_way the page changes to what the access needs.
++		 */
++		if (result == KERN_PROTECTION_FAILURE && (fault_type & (VM_PROT_EXECUTE | VM_PROT_WRITE)) && linux64_amfi_off()) {
++			vm_map_offset_t psz = VM_MAP_PAGE_SIZE(map), pg = VM_USER_STRIP_TBI(fault_addr) & ~(psz - 1), ra = pg;
++			vm_map_size_t rsz = 0;
++			vm_region_basic_info_data_64_t ri;
++			mach_msg_type_number_t rcnt = VM_REGION_BASIC_INFO_COUNT_64;
++			mach_port_t rname = MACH_PORT_NULL;
++			if (vm_map_region(map, &ra, &rsz, VM_REGION_BASIC_INFO_64, (vm_region_info_t)&ri, &rcnt, &rname) == KERN_SUCCESS &&
++			    ra <= pg && (ri.protection & VM_PROT_READ)) {
++				vm_prot_t np = VM_PROT_NONE;
++				if ((fault_type & VM_PROT_EXECUTE) && !(ri.protection & VM_PROT_EXECUTE) &&
++				    (ri.max_protection & VM_PROT_EXECUTE)) {
++					/* writable and executable at once, as a JIT region is for the other threads of a CPU that switches per thread */
++					np = ri.protection | VM_PROT_EXECUTE;
++				}
++				if (np != VM_PROT_NONE && vm_map_protect(map, pg, pg + psz, np, FALSE) == KERN_SUCCESS) {
++					InvalidatePoU_Icache();
++					return;
++				}
++			}
++		}
++
+ 		if (result == KERN_INVALID_GUARD_OBJECT_SLOT) {
+ 			/*
+ 			 * use OS_REASON_MTE_FAIL even for guard objects,

@@ -1,0 +1,41 @@
+A page-in taken inside copyin/copyout (linux64_kernel_fault) is not I/O-throttled there (thread->recover mark, as handle_kernel_abort does). Ported from AFK-surf/xnulinux 0017 (EL1 part).
+
+diff --git a/osfmk/arm64/sleh.c b/osfmk/arm64/sleh.c
+--- a/osfmk/arm64/sleh.c
++++ b/osfmk/arm64/sleh.c
+@@ -3904,8 +3904,8 @@
+ 	}
+ 	/* a kernel address faults on the kernel map; a user one (copyio) on the current thread's map */
+ 	vm_map_t map = kernel_map;
++	thread_t thread = current_thread();
+ 	if (!VM_KERNEL_ADDRESS(far)) {
+-		thread_t thread = current_thread();
+ 		if (thread == THREAD_NULL || thread->map == VM_MAP_NULL || thread->map == kernel_map) {
+ 			return KERN_FAILURE;
+ 		}
+@@ -3915,11 +3915,23 @@
+ 	if (!is_translation_fault(fault_code)) {
+ 		ffr = arm_fast_fault(map->pmap, far, fault_type, (fault_code == FSC_ACCESS_FLAG_FAULT_L3), FALSE);
+ 	}
+-	kern_return_t kr = ffr == KERN_SUCCESS ? KERN_SUCCESS :
+-	    vm_fault(map, far, fault_type, FALSE, VM_KERN_MEMORY_NONE, THREAD_UNINT, NULL, 0);
+ 	if (ffr == KERN_SUCCESS) {
+ 		return KERN_SUCCESS;
+ 	}
++	/*
++	 * As handle_kernel_abort marks a fault taken in copyin/copyout (hosted: the kernel's faults on a user address are
++	 * those): vm_fault ends in throttle_lowpri_io, which asks current_thread_in_kernel_fault() and does not throttle such
++	 * a fault. Without the mark a thread with throttled I/O behind it slept its throttle window here, inside the system
++	 * call, holding whatever the call holds; it sleeps that window on the way back to user space.
++	 */
++	bool const was_recover = (map != kernel_map) ? thread->recover : false;
++	if (map != kernel_map) {
++		thread->recover = true;
++	}
++	kern_return_t kr = vm_fault(map, far, fault_type, FALSE, VM_KERN_MEMORY_NONE, THREAD_UNINT, NULL, 0);
++	if (map != kernel_map) {
++		thread->recover = was_recover;
++	}
+ 	return kr;
+ }
+ 

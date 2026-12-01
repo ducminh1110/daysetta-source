@@ -1,0 +1,22 @@
+vm_map_protect: with amfi_get_out_of_my_way a non-JIT region may be writable and executable at once (the policy that strips the executable bit is skipped); JIT output shares pages with its mutable data.
+
+diff --git a/osfmk/vm/vm_map.c b/osfmk/vm/vm_map.c
+--- a/osfmk/vm/vm_map.c
++++ b/osfmk/vm/vm_map.c
+@@ -5696,6 +5696,8 @@
+  * Due to legacy behavior, this function may actually MODIFY the value in
+  * *new_prot_p. This is unintuitive, but is consistent with past behavior.
+  */
++extern int linux64_amfi_off(void);
++
+ static kern_return_t
+ vm_map_protect_preflight(
+ 	vm_map_lock_ctx_t       vctx,
+@@ -5737,6 +5739,7 @@
+ 
+ 	if ((new_prot & VM_PROT_WRITE) &&
+ 	    (new_prot & VM_PROT_ALLEXEC) &&
++	    !linux64_amfi_off() &&	/* LINUX64: hosted with amfi_get_out_of_my_way, JIT output may be written and executed at once */
+ #if XNU_TARGET_OS_OSX
+ 	    map->pmap != kernel_pmap &&
+ 	    (vm_map_cs_enforcement(map)

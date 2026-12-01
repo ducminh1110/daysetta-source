@@ -1,0 +1,34 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-2.0-only
+"""Where macOS's memory goes on THIS machine. Linux (the base) is told with mem= to use only the first LINUX_MEM of the
+largest block of RAM; the rest, less a reserve at the top for the firmware, is fki's carve-out (fki.ko carve_base= carve_mb=).
+
+    daysetta-carve [--linux-mem-mb N]     prints LINUX_MEM=2G CARVE_BASE=0x... CARVE_MB=...  (read it before mem= is set)
+
+The same model as the development VM: RAM 0x40000000 + 16 GB, Linux 7 GB, carve-out at 0x200000000, ~8 GB.
+"""
+import re, sys
+
+def main():
+    linux_mb = 2048
+    if '--linux-mem-mb' in sys.argv: linux_mb = int(sys.argv[sys.argv.index('--linux-mem-mb') + 1])
+    ram = []
+    for l in open('/proc/iomem'):
+        m = re.match(r'^([0-9a-f]+)-([0-9a-f]+) : System RAM', l)
+        if m: ram.append((int(m.group(1), 16), int(m.group(2), 16) + 1))
+    if not ram: sys.exit('no System RAM in /proc/iomem (run as root)')
+    start, end = max(ram, key=lambda r: r[1] - r[0])
+    total_mb = (end - start) >> 20
+    if total_mb < 4096: sys.exit('only %d MB of RAM in the largest block: macOS needs at least 4 GB beside the Linux base' % total_mb)
+    reserve_mb = 1024				# the firmware's regions and the Linux image sit near the top
+    # a machine with little memory gives Linux less; a big one gives it more for the page cache of the macOS disk image
+    if total_mb >= 12288: linux_mb = max(linux_mb, 4096)
+    if total_mb >= 24576: linux_mb = max(linux_mb, 8192)
+    carve_mb = total_mb - linux_mb - reserve_mb
+    if carve_mb < 2048: sys.exit('not enough RAM left for macOS (%d MB)' % carve_mb)
+    base = start + (linux_mb << 20)
+    pad = (-base) % (2 << 20)			# fki uses the carve-out only when it starts on a 2 MiB boundary
+    base += pad; carve_mb -= -(-pad // (1 << 20))
+    print('LINUX_MEM=%dM CARVE_BASE=0x%x CARVE_MB=%d' % (linux_mb, base, carve_mb))
+
+main()

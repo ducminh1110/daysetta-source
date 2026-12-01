@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>DaySetta Configurator</title>
+<style>
+:root{--bg:#f5f5f7;--side:rgba(236,236,238,.9);--card:#fff;--line:#d9d9de;--txt:#1d1d1f;--sub:#6e6e73;--acc:#0a6cff;--ok:#30a14e;--bad:#d93025;--sel:#0a6cff22}
+@media(prefers-color-scheme:dark){:root{--bg:#1e1e20;--side:rgba(44,44,46,.9);--card:#2a2a2d;--line:#3d3d41;--txt:#f2f2f4;--sub:#a0a0a8;--acc:#4c9aff;--sel:#4c9aff33}}
+*{box-sizing:border-box}html,body{height:100%;margin:0}
+body{font:13px/1.45 -apple-system,BlinkMacSystemFont,"SF Pro Text",system-ui,sans-serif;background:var(--bg);color:var(--txt);display:flex;-webkit-user-select:none;user-select:none}
+nav{width:210px;background:var(--side);border-right:1px solid var(--line);padding:46px 10px 10px;flex:none;overflow:auto}
+nav button{all:unset;box-sizing:border-box;display:flex;align-items:center;gap:9px;width:100%;padding:6px 9px;border-radius:7px;cursor:default;margin-bottom:2px}
+nav button .i{width:22px;height:22px;border-radius:6px;display:grid;place-items:center;color:#fff;font-size:13px}
+nav button.on{background:var(--sel)}
+main{flex:1;overflow:auto;padding:46px 26px 26px}
+h1{font-size:20px;margin:0 0 14px;font-weight:700}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;margin-bottom:16px;overflow:hidden}
+.row{display:flex;align-items:center;gap:10px;padding:9px 14px;border-bottom:1px solid var(--line);min-height:40px}
+.row:last-child{border:0}.row .t{flex:1}.row .s{color:var(--sub);font-size:12px}
+button.b{font:inherit;border:1px solid var(--line);background:var(--card);color:var(--txt);border-radius:6px;padding:3px 12px;cursor:default}
+button.b.p{background:var(--acc);border-color:var(--acc);color:#fff}button.b:active{opacity:.7}
+input,select{font:inherit;color:var(--txt);background:var(--card);border:1px solid var(--line);border-radius:6px;padding:3px 8px;-webkit-user-select:text;user-select:text}
+.sw{width:38px;height:22px;border-radius:11px;background:#9a9aa0;position:relative;flex:none}.sw::after{content:"";position:absolute;top:2px;left:2px;width:18px;height:18px;border-radius:9px;background:#fff;transition:.15s}
+.sw.on{background:var(--ok)}.sw.on::after{left:18px}
+.pill{font-size:11px;border-radius:9px;padding:1px 8px;background:var(--sel);color:var(--acc)}.pill.ok{background:#30a14e22;color:var(--ok)}.pill.no{background:#d9302522;color:var(--bad)}
+.bars{display:inline-flex;gap:2px;align-items:flex-end;height:14px}.bars i{width:3px;background:var(--sub);opacity:.35;border-radius:1px}.bars i.on{opacity:1;background:var(--txt)}
+pre{margin:0;padding:12px 14px;font:12px ui-monospace,Menlo,monospace;white-space:pre-wrap;-webkit-user-select:text;user-select:text}
+.toast{position:fixed;bottom:18px;left:50%;transform:translateX(-50%);background:#000c;color:#fff;border-radius:8px;padding:8px 16px;display:none}
+.note{color:var(--sub);font-size:12px;margin:-6px 2px 14px}
+</style></head><body>
+<nav id="nav"></nav><main id="main"></main><div class="toast" id="toast"></div>
+<script>
+const $=s=>document.querySelector(s), api=(p,b)=>fetch('/api/'+p,b===undefined?{}:{method:'POST',body:JSON.stringify(b)}).then(r=>r.json());
+const toast=m=>{const t=$('#toast');t.textContent=m;t.style.display='block';clearTimeout(toast.h);toast.h=setTimeout(()=>t.style.display='none',3500)};
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const bars=n=>'<span class="bars">'+[25,50,75,100].map((v,i)=>`<i style="height:${4+i*3}px" class="${n>=v-12?'on':''}"></i>`).join('')+'</span>';
+const pages={
+ wifi:{n:'Wi-Fi',c:'#0a84ff',e:'📶',async r(){
+  const [net,sc]=await Promise.all([api('network'),api('wifi/scan')]);
+  const wl=(net.devices||[]).filter(d=>d.type==='wifi');
+  return `<h1>Wi-Fi</h1><p class="note">macOS reaches the network through the Linux base. Wi-Fi is managed here.</p>
+  <div class="card"><div class="row"><div class="t">Status</div><div class="s">${esc(net.connectivity||'unknown')}${wl.length?'':' · no Wi-Fi adapter found (using wired network)'}</div></div></div>
+  <div class="card">${(sc.networks||[]).map(n=>`<div class="row"><div class="t">${esc(n.ssid)} ${n.in_use?'<span class="pill ok">Connected</span>':''}<div class="s">${esc(n.security||'Open')}</div></div>${bars(n.signal)}<button class="b" data-ssid="${esc(n.ssid)}" data-sec="${esc(n.security)}">${n.in_use?'Forget':'Join'}</button></div>`).join('')||'<div class="row"><div class="t s">No networks found'+(sc.error?': '+esc(sc.error):'')+'</div></div>'}</div>
+  <button class="b" id="rescan">Scan again</button>`},
+  bind(){document.querySelectorAll('[data-ssid]').forEach(b=>b.onclick=async()=>{
+    if(b.textContent==='Forget'){const r=await api('wifi/disconnect',{});toast(r.message||'Disconnected');return show('wifi')}
+    const pw=b.dataset.sec&&b.dataset.sec!=='--'?prompt('Password for “'+b.dataset.ssid+'”'):'';if(pw===null)return;
+    toast('Connecting…');const r=await api('wifi/connect',{ssid:b.dataset.ssid,password:pw});toast(r.ok?'Connected':(r.message||r.error||'Failed'));show('wifi')});
+   $('#rescan').onclick=()=>show('wifi')}},
+ bt:{n:'Bluetooth',c:'#0a84ff',e:'ᛒ',async r(){
+  const b=await api('bluetooth');
+  return `<h1>Bluetooth</h1><div class="card"><div class="row"><div class="t">Bluetooth</div><div class="sw ${b.powered?'on':''}" id="btp"></div></div></div>
+  ${b.error&&!b.devices.length?`<p class="note">${esc(b.error)}</p>`:''}
+  <div class="card">${b.devices.map(d=>`<div class="row"><div class="t">${esc(d.name)}<div class="s">${d.mac}</div></div>${d.connected?'<span class="pill ok">Connected</span>':d.paired?'<span class="pill">Paired</span>':''}
+   <button class="b" data-a="${d.connected?'disconnect':d.paired?'connect':'pair'}" data-m="${d.mac}">${d.connected?'Disconnect':d.paired?'Connect':'Pair'}</button><button class="b" data-a="remove" data-m="${d.mac}">Remove</button></div>`).join('')||'<div class="row"><div class="t s">No devices</div></div>'}</div>
+  <button class="b" id="btscan">Scan for devices (8 s)</button><p class="note">Keyboards, mice and audio devices pair with the Linux base; the base passes input to macOS.</p>`},
+  bind(){$('#btp').onclick=async()=>{await api('bluetooth/power',{on:!$('#btp').classList.contains('on')});show('bt')};
+   $('#btscan').onclick=async()=>{toast('Scanning…');await api('bluetooth/scan',{});show('bt')};
+   document.querySelectorAll('[data-a]').forEach(b=>b.onclick=async()=>{toast('Working…');const r=await api('bluetooth/'+b.dataset.a,{mac:b.dataset.m});toast(r.ok?'Done':(r.message||r.error));show('bt')})}},
+ gfx:{n:'Display & Graphics',c:'#5e5ce6',e:'🖥',async r(){
+  const [c,d,h]=await Promise.all([api('config'),api('displays'),api('hardware')]);
+  return `<h1>Display &amp; Graphics</h1>
+  <div class="card"><div class="row"><div class="t">Graphics mode<div class="s"><b>Full</b>: a machine with a physical GPU — hardware graphics through the Linux GPU driver.<br><b>Minimal</b>: a virtual GPU or none — macOS draws on the CPU.</div></div>
+   <select id="gm"><option value="full" ${c.GPU_MODE==='full'?'selected':''}>Full</option><option value="minimal" ${c.GPU_MODE!=='full'?'selected':''}>Minimal</option></select></div>
+   <div class="row"><div class="t">Processors for macOS<div class="s">Auto uses half of the machine’s CPUs</div></div><input id="cpus" size="4" value="${esc(c.CPUS||'auto')}"></div>
+   <div class="row"><div class="t">Resolution<div class="s">Native: ${esc(d.framebuffer||'unknown')} (changes apply at restart)</div></div><input id="fw" size="5" value="${esc(c.FB_WIDTH||'auto')}"> × <input id="fh" size="5" value="${esc(c.FB_HEIGHT||'auto')}"></div></div>
+  <div class="card">${h.gpus.map(g=>`<div class="row"><div class="t">${g.card}<div class="s">driver ${esc(g.driver)}</div></div><span class="pill ${g.render_node?'ok':''}">${g.render_node?'3D capable':'display only'}</span></div>`).join('')||'<div class="row"><div class="t s">No GPU</div></div>'}</div>
+  <button class="b p" id="save">Save</button> <button class="b" id="rs">Restart now</button><p class="note">Changes take effect the next time the machine starts.</p>`},
+  bind(){$('#save').onclick=async()=>{const r=await api('config',{GPU_MODE:$('#gm').value,CPUS:$('#cpus').value,FB_WIDTH:$('#fw').value,FB_HEIGHT:$('#fh').value});toast(r.ok?'Saved: applies at restart':(r.error||'Failed'))};
+   $('#rs').onclick=async()=>{if(confirm('Restart the machine now?'))await api('power',{action:'restart'})}}},
+ drv:{n:'Drivers',c:'#ff9f0a',e:'⚙',async r(){
+  const d=await api('drivers');
+  return `<h1>Drivers</h1><p class="note">Drivers load into the Linux base, which owns the hardware. “Detected” means the machine has a device that wants it.</p>`+
+   d.categories.map(c=>{const m=c.modules.filter(x=>x.hardware||x.loaded||x.persist);return m.length?`<div class="card"><div class="row"><div class="t"><b>${c.category}</b></div><div class="s">${c.modules.length} available</div></div>`+
+    m.map(x=>`<div class="row"><div class="t">${x.name}</div>${x.hardware?'<span class="pill">Detected</span>':''}${x.loaded?'<span class="pill ok">Loaded</span>':''}
+     <button class="b" data-d="${x.loaded?'unload':'load'}" data-n="${x.name}">${x.loaded?'Unload':'Load'}</button>
+     <div class="sw ${x.persist?'on':''}" data-p="${x.name}" title="Load at every start"></div></div>`).join('')+'</div>':''}).join('')+
+   `<div class="card"><div class="row"><div class="t">Load another driver</div><input id="dn" placeholder="module name"><button class="b" id="dl">Load</button></div></div>`},
+  bind(){document.querySelectorAll('[data-d]').forEach(b=>b.onclick=async()=>{const r=await api('drivers/'+b.dataset.d,{module:b.dataset.n});toast(r.ok?'Done':(r.message||r.error));show('drv')});
+   document.querySelectorAll('[data-p]').forEach(b=>b.onclick=async()=>{await api('drivers/persist',{module:b.dataset.p,enabled:!b.classList.contains('on')});show('drv')});
+   $('#dl').onclick=async()=>{const r=await api('drivers/load',{module:$('#dn').value.trim()});toast(r.ok?'Loaded':(r.message||r.error));show('drv')}}},
+ audio:{n:'Sound',c:'#ff375f',e:'🔊',async r(){
+  const h=await api('hardware');
+  return `<h1>Sound</h1><div class="card">${h.audio.map(a=>`<div class="row"><div class="t">${esc(a.id)}<div class="s">${a.card}</div></div><span class="pill ok">Present</span></div>`).join('')||'<div class="row"><div class="t s">No sound card found by the Linux base. Load a sound driver in Drivers (Sound), e.g. snd_hda_intel or snd_usb_audio.</div></div>'}</div>
+   <p class="note">Sound output from macOS is routed through the Linux base once a driver is loaded.</p>`}},
+ pow:{n:'Power',c:'#8e8e93',e:'⏻',async r(){return `<h1>Power</h1><div class="card"><div class="row"><div class="t">Restart<div class="s">Restarts the whole machine (Linux base and macOS)</div></div><button class="b" id="r1">Restart…</button></div>
+   <div class="row"><div class="t">Shut Down<div class="s">Powers the machine off</div></div><button class="b" id="r2">Shut Down…</button></div></div>`},
+  bind(){$('#r1').onclick=async()=>{if(confirm('Restart?'))await api('power',{action:'restart'})};$('#r2').onclick=async()=>{if(confirm('Shut down?'))await api('power',{action:'shutdown'})}}},
+ about:{n:'About',c:'#636366',e:'ℹ',async r(){const [s,c]=await Promise.all([api('status'),api('caps')]);
+  return `<h1>About DaySetta</h1><div class="card"><div class="row"><div class="t">Linux base</div><div class="s">${esc(s.kernel)}</div></div><div class="row"><div class="t">CPUs / memory</div><div class="s">${s.ncpu} / ${s.mem_total_mb} MB</div></div>
+   <div class="row"><div class="t">Uptime</div><div class="s">${Math.floor(s.uptime_s/60)} min</div></div></div><h1 style="font-size:15px">This machine and how it is covered</h1><div class="card"><pre>${esc(c.table||'')}</pre></div>`}}
+};
+let cur='wifi';
+async function show(k){cur=k;document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('on',b.dataset.k===k));
+ const p=pages[k];try{$('#main').innerHTML=await p.r();p.bind&&p.bind()}catch(e){$('#main').innerHTML='<h1>'+p.n+'</h1><p class="note">The base did not answer: '+esc(e.message)+'</p>'}}
+$('#nav').innerHTML=Object.entries(pages).map(([k,p])=>`<button data-k="${k}"><span class="i" style="background:${p.c}">${p.e}</span>${p.n}</button>`).join('');
+document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>show(b.dataset.k));show('wifi');
+</script></body></html>

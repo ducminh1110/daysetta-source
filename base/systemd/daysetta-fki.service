@@ -1,0 +1,14 @@
+[Unit]
+Description=DaySetta: fki.ko with the macOS memory carve-out
+DefaultDependencies=no
+After=systemd-modules-load.service local-fs.target
+Before=sysinit.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+EnvironmentFile=/etc/daysetta/daysetta.conf
+ExecStart=/usr/sbin/insmod /usr/lib/daysetta/fki.ko carve_base=${CARVE_BASE} carve_mb=${CARVE_MB}
+
+[Install]
+WantedBy=sysinit.target

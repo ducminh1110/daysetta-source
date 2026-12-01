@@ -1,0 +1,20 @@
+{
+  "name": "XnuApfsVisibility",
+  "bundle": "org.xnulinux.driver.XnuApfsVisibility",
+  "version": "1.0.0",
+  "objects": "out/x12377/native-kexts/XnuApfsVisibility/objects.json",
+  "start": "_native_kext_start",
+  "stop": "_native_kext_stop",
+  "libraries": {
+    "com.apple.kpi.iokit": "18.0.0",
+    "com.apple.kpi.libkern": "18.0.0"
+  },
+  "personalities": {
+    "XnuApfsVisibility": {
+      "CFBundleIdentifier": "org.xnulinux.driver.XnuApfsVisibility",
+      "IOClass": "XnuApfsVisibility",
+      "IOProviderClass": "AppleAPFSMedia",
+      "IOMatchCategory": "XnuApfsVisibility"
+    }
+  }
+}

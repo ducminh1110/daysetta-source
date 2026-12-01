@@ -1,0 +1,17 @@
+[Unit]
+Description=DaySetta: macOS (xnulinux)
+After=daysetta-fki.service systemd-udevd.service
+Requires=daysetta-fki.service
+OnFailure=daysetta-rescue.service
+
+[Service]
+Type=simple
+ExecStart=/usr/lib/daysetta/daysetta-boot
+ExecStopPost=/usr/lib/daysetta/after-run
+KillMode=mixed
+TimeoutStopSec=60
+SuccessExitStatus=0 2 3
+LimitMEMLOCK=infinity
+
+[Install]
+WantedBy=multi-user.target

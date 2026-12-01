@@ -1,0 +1,34 @@
+xnu-patches: with -no_slto_panic every lock timeout policy waits on (mutex interlock, rw, ptr, bit, waitq locks too), not only the plain spinlock and ticket ones: the host can stop a CPU for seconds.
+
+diff --git a/osfmk/kern/locks.c b/osfmk/kern/locks.c
+index 94a34dc..abe4f6a 100644
+--- a/osfmk/kern/locks.c
++++ b/osfmk/kern/locks.c
+@@ -103,6 +103,7 @@ KALLOC_TYPE_DEFINE(KT_GATE, gate_t, KT_PRIV_ACCT);
+ 
+ struct lck_spinlock_to_info PERCPU_DATA(lck_spinlock_to_info);
+ volatile lck_spinlock_to_info_t lck_spinlock_timeout_in_progress;
++static hw_spin_timeout_status_t hw_spin_always_return(void *, hw_spin_timeout_t, hw_spin_state_t);
+ 
+ SECURITY_READ_ONLY_LATE(boolean_t) spinlock_timeout_panic = TRUE;
+ 
+@@ -264,8 +265,17 @@ hw_spin_should_keep_spinning(
+ 	state->hwss_irq_end = irq_time;
+ #endif /* SCHED_HYGIENE_DEBUG */
+ 
+-	rc = pol->hwsp_op_timeout((char *)lock - pol->hwsp_lock_offset,
+-	    to, *state);
++	/*
++	 * Hosted on Linux the host (a VM on a shared cloud machine) can stop a CPU for seconds, and with it any lock holder or
++	 * MCS-queue successor that is waited for: wait on, for every lock policy, when -no_slto_panic is set. A policy that gives up
++	 * by design (hw_spin_always_return) still does.
++	 */
++	if (!spinlock_timeout_panic && pol->hwsp_op_timeout != hw_spin_always_return) {
++		rc = HW_LOCK_TIMEOUT_CONTINUE;
++	} else {
++		rc = pol->hwsp_op_timeout((char *)lock - pol->hwsp_lock_offset,
++		    to, *state);
++	}
+ 	if (rc == HW_LOCK_TIMEOUT_CONTINUE) {
+ 		/* push the deadline */
+ 		state->hwss_deadline += to.hwst_timeout;

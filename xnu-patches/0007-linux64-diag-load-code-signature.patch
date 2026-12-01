@@ -1,0 +1,32 @@
+Diagnostics: why load_code_signature refuses a binary that ran before.
+
+diff --git a/bsd/kern/mach_loader.c b/bsd/kern/mach_loader.c
+--- a/bsd/kern/mach_loader.c
++++ b/bsd/kern/mach_loader.c
+@@ -3838,6 +3838,7 @@
+ 		}
+ 
+ 		if (error != EAGAIN) {
++			kprintf("linux64: load_code_signature \"%s\": revalidation failed: %d\n", vp->v_name ? vp->v_name : "?", error);
+ 			printf("load_code_signature: revalidation failed: %d\n", error);
+ 			ret = LOAD_FAILURE;
+ 			goto out;
+@@ -3886,7 +3887,7 @@
+ 		goto out;
+ 	}
+ 
+-	if (ubc_cs_blob_add(vp,
++	if ((error = ubc_cs_blob_add(vp,
+ 	    result->ip_platform,
+ 	    cputype,
+ 	    cpusubtype,
+@@ -3896,7 +3897,8 @@
+ 	    imgp,
+ 	    0,
+ 	    &blob,
+-	    CS_BLOB_ADD_ALLOW_MAIN_BINARY)) {
++	    CS_BLOB_ADD_ALLOW_MAIN_BINARY))) {
++		kprintf("linux64: load_code_signature \"%s\": ubc_cs_blob_add failed: %d (cputype 0x%x subtype 0x%x)\n", vp->v_name ? vp->v_name : "?", error, (unsigned)cputype, (unsigned)cpusubtype);
+ 		if (addr) {
+ 			ubc_cs_blob_deallocate(addr, blob_size);
+ 			addr = 0;

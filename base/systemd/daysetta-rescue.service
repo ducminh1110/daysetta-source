@@ -1,0 +1,6 @@
+[Unit]
+Description=DaySetta: macOS did not start (text console with the log)
+
+[Service]
+Type=oneshot
+ExecStart=/bin/sh -c 'chvt 2; { echo; cat /var/log/daysetta/last-panic.txt 2>/dev/null; echo; echo "DaySetta: macOS did not start. Log: /var/log/daysetta/run-*.log, journalctl -u daysetta-macos. Login: root (automatic)"; } > /dev/tty2; systemctl start getty@tty2'

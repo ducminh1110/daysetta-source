@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>Label</key><string>org.xnulinux.metalcache</string>
+<key>ProgramArguments</key><array><string>/bin/sh</string><string>-c</string><string>/bin/launchctl setenv XNU_CPU_METAL_CACHE_DIR /Users/xnu/Library/Caches/xnu-metal-shared; /bin/launchctl setenv MESA_SHADER_CACHE_MAX_SIZE 1G; n=$(/usr/sbin/sysctl -n hw.ncpu); [ $n -gt 4 ] &amp;&amp; n=4; [ $n -le 1 ] &amp;&amp; n=0; /bin/launchctl setenv LP_NUM_THREADS $n</string></array>
+<key>RunAtLoad</key><true/>
+</dict></plist>

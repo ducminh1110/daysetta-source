@@ -1,0 +1,16 @@
+name: configurator
+on:
+  workflow_dispatch:
+  push:
+    branches: ['ci/configurator']
+jobs:
+  build:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build DaySetta Configurator (SwiftUI)
+        run: bash configurator/build-swift.sh build
+      - name: Package
+        run: cd build && ditto -c -k --keepParent "DaySetta Configurator.app" Configurator.zip
+      - uses: actions/upload-artifact@v4
+        with: { name: DaySettaConfigurator, path: build/Configurator.zip }

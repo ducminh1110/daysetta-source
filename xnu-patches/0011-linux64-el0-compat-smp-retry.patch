@@ -1,0 +1,38 @@
+EL0 compat on several CPUs: an undefined-instruction trap on an instruction another CPU already rewrote retries instead of killing the process.
+
+diff --git a/osfmk/arm64/sleh.c b/osfmk/arm64/sleh.c
+--- a/osfmk/arm64/sleh.c
++++ b/osfmk/arm64/sleh.c
+@@ -1402,6 +1402,17 @@
+ 	return true;
+ }
+ 
++/* What virt_compat_replacement() puts in place of an instruction this CPU does not have (a valid instruction on any CPU). */
++static bool
++virt_compat_patched_form(uint32_t i)
++{
++	return i == 0xD503201F || i == 0xD65F03C0 || i == 0xD5033FDF ||                     /* NOP, RET, ISB */
++	       (i & 0xFFFFFC1F) == 0xD61F0000 || (i & 0xFFFFFC1F) == 0xD63F0000 ||          /* BR Xn, BLR Xn */
++	       (i & 0xFFFFFFE0) == 0xAA1F03E0 || (i & 0xFFFFFFE0) == 0xD2800000 ||          /* MOV Xd, XZR; MOV Xd, #0 */
++	       (i & 0xFFC00000) == 0xF9400000 || (i & 0xFFE00000) == 0xF8400000 ||          /* LDR Xt, [..]; LDUR/LDR pre-index */
++	       (i & 0x3FFFFC00) == 0x08DFFC00 || (i & 0x3FFFFC00) == 0x089FFC00;            /* LDAR, STLR */
++}
++
+ static bool
+ virt_arm64e_compat_handle(arm_saved_state_t *state, uint32_t instr)
+ {
+@@ -1419,6 +1430,14 @@
+ 	if (virt_compat_emulate(state, instr)) {
+ 		return true;
+ 	}
++	if (virt_compat_patched_form(instr)) {
++		/*
++		 * Another CPU rewrote this PAC instruction after this one fetched the old encoding: memory already holds the
++		 * replacement, which is valid. Drop this CPU's stale instruction cache and run the instruction again.
++		 */
++		InvalidatePoU_Icache();
++		return true;
++	}
+ 	printf("arm64e-compat: %s[%d] undefined instruction %08x at pc 0x%llx\n", proc_best_name(current_proc()),
+ 	    proc_pid(current_proc()), instr, get_saved_state_pc(state));
+ 	return false;

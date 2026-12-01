@@ -1,0 +1,13 @@
+[Unit]
+Description=DaySetta: the display (boot splash, then macOS), keyboard and pointer to macOS
+DefaultDependencies=no
+After=systemd-remount-fs.service systemd-tmpfiles-setup-dev.service
+Before=sysinit.target
+
+[Service]
+ExecStart=/usr/lib/daysetta/daysetta-display
+Restart=always
+RestartSec=1
+
+[Install]
+WantedBy=sysinit.target
